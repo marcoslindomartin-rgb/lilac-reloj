@@ -71,6 +71,8 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
     private var centro = simd_float3(0, 0, 0)
     private var alto: Float = 1.8
     private var distancia: Float = 5
+    /// Cuánto de mí se ve alrededor (veces mi altura, a medias): un busto, con más aire.
+    private var aire: Float = 0.62
 
     // Lo que pone la vista (desde el hilo principal; se lee en el de SceneKit).
     /// Cómo está girada la cámara alrededor de mí (sin topes: cualquier giro).
@@ -129,6 +131,7 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
 
         // Su piel: un nodo suelto por hueso, colgado de la figura (su colocación ya trae la inversa de reposo).
         let B = info.huesos
+        if B == 1 { aire = 0.8 }
         if B > 0, let ji = trozo("ji"), let jw = trozo("jw") {
             huesos = (0..<B).map { _ in SCNNode() }
             huesos.forEach { figura.addChildNode($0) }
@@ -282,7 +285,7 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
         cam.zFar = 100
         camara.camera = cam
         // (Me ves entera con algo de aire, como en las fotos: 1,24 veces mi altura, en toda la pantalla.)
-        distancia = (alto * 0.62) / tan(Float(12) * .pi / 180)
+        distancia = (alto * aire) / tan(Float(12) * .pi / 180)
         orbita.simdPosition = centro
         orbita.addChildNode(camara)
         escena.rootNode.addChildNode(orbita)

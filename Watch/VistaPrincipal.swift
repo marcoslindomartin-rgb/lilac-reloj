@@ -1,8 +1,7 @@
-// La pantalla: la hora y la fecha arriba, yo (el avatar que tengas puesto en el PC, haciendo lo mismo que
-// allí) y debajo lo que hago o lo que digo.
-//   Dos formas de verme (ajustes): «fotos», grabadas en el PC tal como me dibuja allí (con el dedo me giras
-//   alrededor, sobre la vuelta grabada), o «3D», mi gemelo 3D (con el dedo me giras del todo, en cualquier
-//   dirección). La corona me acerca o me aleja. Tocarme: saludo. Mantener pulsado: ajustes.
+// La pantalla: yo en 3D (el avatar que tengas puesto en el PC, haciendo lo mismo que allí), encima la hora y
+// la fecha, y debajo lo que hago o lo que digo. Con el dedo me giras del todo, en cualquier dirección; la
+// corona me acerca o me aleja. Tocarme: saludo. Mantener pulsado: ajustes. Mientras llega mi 3D, mi foto quieta.
+// (El modo de fotos está guardado en la rama «con-fotos».)
 //   Con la muñeca bajada la pantalla se queda negra (apagada) o, si lo eliges, solo con la hora tenue; al
 //   girarla para verme, vuelvo (y si hace rato que no te veía, te saludo).
 //   El micro de abajo a la derecha: me dictas y lo llevo a tu chat como si me lo hubieras dicho en el PC. Lo
@@ -15,7 +14,6 @@ struct VistaPrincipal: View {
     @EnvironmentObject var enlace: Enlace
     @Environment(\.isLuminanceReduced) private var atenuada
     @Environment(\.scenePhase) private var fase
-    @AppStorage("modoVista") private var modo = "fotos"
     @AppStorage("munecaBajada") private var bajada = "apagada"
     @AppStorage("voltearUV") private var voltearUV = false
     @State private var ajustes = false
@@ -24,15 +22,9 @@ struct VistaPrincipal: View {
     @State private var figura: Figura3D?
     // El dedo y la corona.
     @State private var arrastre: CGSize = .zero
-    @State private var giroFotos: Double = 0
-    @State private var tocandoFotos = false
-    @State private var volviendo: Task<Void, Never>?
     @State private var zoom: Double = 1
 
     private static let lila = Color(red: 0.78, green: 0.66, blue: 1.0)
-
-    private var en3D: Bool { modo == "3d" && figura != nil }
-    private var rep: Repertorio? { en3D ? figura : enlace.fotos }
 
     var body: some View {
         ZStack {
@@ -69,7 +61,7 @@ struct VistaPrincipal: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture { if let r = rep { animador.tocar(r) } }
+        .onTapGesture { if let f = figura { animador.tocar(f) } }
         .onLongPressGesture { ajustes = true }
         .simultaneousGesture(dedo)
         .focusable(!atenuada)
@@ -83,24 +75,19 @@ struct VistaPrincipal: View {
             if ahora { VozReloj.shared.callar() }
         }
         .task(id: claveFigura) { cargarFigura() }
-        .onAppear {
-            // (Pruebas en el simulador, sin dedo: «giroPrueba» en grados.)
-            let gp = UserDefaults.standard.double(forKey: "giroPrueba")
-            if gp != 0, modo == "fotos" { giroFotos = gp; volverDeFrente() }
-        }
         .task(id: atenuada) {
             // Cada segundo mientras me ves (para ir a la vez que el PC); con la muñeca bajada, cada minuto.
             while !Task.isCancelled {
                 // (Con mi voz puesta y viéndome: el PC lo sabe, y calla si no lo estás usando.)
                 enlace.oye = !atenuada && fase == .active && VozReloj.shared.activa
                 await enlace.actualizar()
-                if let f = enlace.fotos {
-                    if avatarAnimado != f.avatar { avatarAnimado = f.avatar; animador = Animador() }
+                if let v = enlace.visto {
+                    if avatarAnimado != v.avatar { avatarAnimado = v.avatar; animador = Animador() }
                     figura?.animador = animador
                     figura?.sigoAlPC = enlace.sigoAlPC
-                    if !atenuada, let r = rep {
-                        animador.seguir(enlace.estado?.reloj?.mov, recibido: enlace.ultima ?? Date(), rep: r)
-                        Medidor.shared.quizaInformar(enlace, avatar: f.avatar, fpsPaquete: en3D ? 30 : f.indice.fps, modo: en3D ? "3d" : "fotos", tris: en3D ? figura?.tris : nil)
+                    if !atenuada, let f = figura {
+                        animador.seguir(enlace.estado?.reloj?.mov, recibido: enlace.ultima ?? Date(), rep: f)
+                        Medidor.shared.quizaInformar(enlace, avatar: v.avatar, fpsPaquete: 30, modo: "3d", tris: f.tris)
                     }
                 }
                 try? await Task.sleep(nanoseconds: UInt64((atenuada ? 60 : 1) * 1_000_000_000))
@@ -111,39 +98,21 @@ struct VistaPrincipal: View {
     // MARK: Yo
 
     @ViewBuilder private var contenido: some View {
-        if en3D, let fig = figura {
+        if let fig = figura {
             SceneView(scene: fig.escena, pointOfView: fig.camara, options: [.rendersContinuously], preferredFramesPerSecond: 30, antialiasingMode: .multisampling2X, delegate: fig)
                 .ignoresSafeArea()
-        } else if let f = enlace.fotos {
-            Group {
-                if tocandoFotos || giroFotos != 0, f.tieneVuelta, let img = f.vuelta(grados: giroFotos) {
-                    foto(img)
-                } else {
-                    TimelineView(.animation(minimumInterval: 1.0 / Double(max(1, f.indice.fps)))) { ctx in
-                        if let img = cuadro(ctx.date, f) { foto(img) }
-                    }
-                }
-            }
-            .scaleEffect(zoom, anchor: UnitPoint(x: 0.5, y: 0.55))
+        } else if let q = enlace.visto?.quieta {
+            // (Mientras llega mi 3D: mi foto quieta.)
+            Image(uiImage: q)
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea()
         } else {
             Orbe(texto: textoEspera, progreso: progresoEspera)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.top, 30)
         }
-    }
-
-    private func foto(_ img: UIImage) -> some View {
-        Image(uiImage: img)
-            .resizable()
-            .scaledToFit()
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-            .ignoresSafeArea()
-    }
-
-    private func cuadro(_ fecha: Date, _ f: Fotos) -> UIImage? {
-        guard let p = animador.posicion(fecha, rep: f, sigoAlPC: enlace.sigoAlPC) else { return f.quieta }
-        Medidor.shared.cuadro()
-        return f.imagen(p.clip, Int(p.x.rounded(.down)), adelante: p.rev ? -1 : 1) ?? f.quieta
     }
 
     // MARK: El dedo
@@ -153,52 +122,29 @@ struct VistaPrincipal: View {
             .onChanged { v in
                 let dx = v.translation.width - arrastre.width, dy = v.translation.height - arrastre.height
                 arrastre = v.translation
-                if en3D {
-                    figura?.arrastrar(dx: Float(dx), dy: Float(dy))
-                } else {
-                    volviendo?.cancel()
-                    tocandoFotos = true
-                    giroFotos += Double(dx) * 1.2
-                }
+                figura?.arrastrar(dx: Float(dx), dy: Float(dy))
             }
             .onEnded { _ in
                 arrastre = .zero
-                if en3D { figura?.soltar() } else { tocandoFotos = false; volverDeFrente() }
+                figura?.soltar()
             }
-    }
-
-    /// (Fotos) Al soltarme, un momento como me dejas y luego vuelvo a mirarte por el lado más corto.
-    private func volverDeFrente() {
-        volviendo?.cancel()
-        volviendo = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
-            if Task.isCancelled { return }
-            var g = giroFotos.truncatingRemainder(dividingBy: 360)
-            if g > 180 { g -= 360 } else if g < -180 { g += 360 }
-            giroFotos = g
-            while !Task.isCancelled, abs(giroFotos) > 4 {
-                giroFotos *= 0.8
-                try? await Task.sleep(nanoseconds: 40_000_000)
-            }
-            if !Task.isCancelled { giroFotos = 0 }
-        }
     }
 
     // MARK: La muñeca
 
     private func alVolver() {
         Medidor.shared.reanudar()
-        if let r = rep { animador.alVolver(r) }
+        if let f = figura { animador.alVolver(f) }
     }
 
     private var claveFigura: String {
-        "\(modo)|\(voltearUV)|\(enlace.fotos?.avatar ?? "")|\(enlace.fotos?.indice.clave ?? "")|\(enlace.trayendo?.hechos ?? -1)"
+        "\(voltearUV)|\(enlace.visto?.avatar ?? "")|\(enlace.visto?.indice.clave ?? "")|\(enlace.trayendo?.hechos ?? -1)"
     }
 
     private func cargarFigura() {
-        guard modo == "3d", let f = enlace.fotos else { figura = nil; return }
-        if let fig = figura, fig.avatar == f.avatar, fig.indice == f.indice, enlace.trayendo == nil { return }
-        guard let fig = Figura3D(avatar: f.avatar, indice: f.indice) else { return }
+        guard let v = enlace.visto else { figura = nil; return }
+        if let fig = figura, fig.avatar == v.avatar, fig.indice == v.indice, enlace.trayendo == nil { return }
+        guard v.tiene3D, let fig = Figura3D(avatar: v.avatar, indice: v.indice) else { return }
         fig.animador = animador
         fig.sigoAlPC = enlace.sigoAlPC
         fig.ponerZoom(Float(zoom))
@@ -291,7 +237,6 @@ struct VistaPrincipal: View {
 struct VistaAjustesReloj: View {
     @EnvironmentObject var enlace: Enlace
     let tris: Int?
-    @AppStorage("modoVista") private var modo = "fotos"
     @AppStorage("munecaBajada") private var bajada = "apagada"
     @AppStorage("voltearUV") private var voltearUV = false
     @AppStorage(VozReloj.clave) private var voz = true
@@ -299,15 +244,6 @@ struct VistaAjustesReloj: View {
 
     var body: some View {
         Form {
-            Section("Cómo me ves") {
-                Picker("Forma", selection: $modo) {
-                    Text("Fotos, como en el PC").tag("fotos")
-                    Text("3D, para girarme del todo").tag("3d")
-                }
-                if modo == "3d", tris == nil {
-                    Text("El 3D de este avatar aún no ha llegado: mientras, me ves en fotos.").font(.footnote)
-                }
-            }
             Section("Mi voz") {
                 Toggle("Hablarte por el altavoz", isOn: $voz)
                     .onChange(of: voz) { _, v in if !v { VozReloj.shared.callar() } }
@@ -333,7 +269,8 @@ struct VistaAjustesReloj: View {
                 } else {
                     Text("Sin conexión. La dirección se manda desde la app del iPhone.")
                 }
-                if let f = enlace.fotos { Text("Avatar: \(f.avatar)") }
+                if let v = enlace.visto { Text("Avatar: \(v.avatar)") }
+                if tris == nil, enlace.visto != nil { Text("Mi 3D aún no ha llegado: mientras, mi foto quieta.") }
                 if let t = enlace.trayendo { Text("Trayendo: \(t.hechos)/\(t.total)") }
                 if let tris { Text("3D: \(tris) triángulos") }
                 Text(String(format: "Fluidez: %.0f fotogramas/s", Medidor.shared.fps))

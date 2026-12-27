@@ -1,10 +1,9 @@
 # Un paquete de prueba, dibujado (sin ningún avatar de nadie), con el mismo formato que los que hace Lilac en
 # el PC: para probar la app en el simulador del reloj (GitHub Actions) sin conexión con Lilac.
 #   python3 herramientas/paquete-demo.py <carpeta>
-# Dos movimientos: «idle» (un orbe que respira, en bucle) y «standing-greeting» (sube, saluda y vuelve).
-# Versión 2: la vuelta (36 fotos girando) y un gemelo 3D de prueba (figura.l3d + .lrh): un muñeco de
-# cilindro, cabeza y brazo, con tres huesos, que se balancea y saluda. Su textura dice ARRIBA en la parte de
-# arriba, para ver en las capturas si la v de las texturas va bien en SceneKit.
+# Un gemelo 3D de prueba (figura.l3d + un .lrh por movimiento): un muñeco de cilindro, cabeza y brazo, con tres
+# huesos, que se balancea («idle», en bucle) y saluda («standing-greeting»). Su textura dice ARRIBA en la parte
+# de arriba, para ver en las capturas si la v de las texturas va bien en SceneKit. Y la foto quieta y las caras.
 import json, math, os, struct, sys, io
 from PIL import Image, ImageDraw
 
@@ -12,36 +11,21 @@ W, H, FPS = 336, 410, 15
 out = sys.argv[1]
 os.makedirs(out, exist_ok=True)
 
-def foto(t, saludo=0.0, png=False, tam=(W, H), giro=None):
+def foto(t, png=False, tam=(W, H)):
+    # La foto quieta y las caras: un orbe lila con su anillo.
     im = Image.new('RGBA' if png else 'RGB', tam, (0, 0, 0, 0) if png else (0, 0, 0))
     d = ImageDraw.Draw(im)
     w, h = tam
-    cx, cy = w / 2, h * 0.52 - 30 * saludo
+    cx, cy = w / 2, h * 0.52
     r = min(w, h) * 0.22 * (1 + 0.04 * math.sin(t * 2 * math.pi / 4))
     for k in range(18, 0, -1):
         a = k / 18
         col = (int(60 + 150 * (1 - a)), int(30 + 110 * (1 - a)), int(160 + 90 * (1 - a)))
         d.ellipse([cx - r * a, cy - r * a, cx + r * a, cy + r * a], fill=col)
-    # el brazo del saludo
-    if saludo > 0:
-        ang = -math.pi / 2 + 0.5 * math.sin(t * 8) * saludo
-        x1, y1 = cx + r * 0.9, cy - r * 0.2
-        d.line([x1, y1, x1 + 70 * saludo * math.cos(ang) + 30, y1 + 70 * math.sin(ang)], fill=(200, 180, 255), width=10)
-    # la vuelta: un ojo que da la vuelta al orbe (delante, grande; detrás, no se ve)
-    if giro is not None:
-        x = cx - r * 0.8 * math.sin(giro)
-        if math.cos(giro) > 0:
-            e = 14 * math.cos(giro)
-            d.ellipse([x - e, cy - 14, x + e, cy + 14], fill=(240, 240, 255))
-    # el anillo
     d.ellipse([cx - r * 1.4, h * 0.86 - 10, cx + r * 1.4, h * 0.86 + 10], outline=(150, 210, 255), width=3)
     b = io.BytesIO()
     im.save(b, 'PNG' if png else 'JPEG', quality=82)
     return b.getvalue()
-
-def lrj(fotos):
-    head = b'LRJ1' + struct.pack('<HHHI', FPS, W, H, len(fotos)) + b''.join(struct.pack('<I', len(f)) for f in fotos)
-    return head + b''.join(fotos)
 
 # ---- El gemelo 3D de prueba ----
 def qmul(a, b):
@@ -147,31 +131,26 @@ def figura():
     return b'L3D1' + struct.pack('<I', len(js)) + js + binario, V, len(I) // 3
 
 clips = []
-def clip(id, fotos, bucle, sale, frames3d):
-    b = lrj(fotos)
-    open(os.path.join(out, id + '.lrj'), 'wb').write(b)
+def clip(id, bucle, sale, frames3d):
     h = lrh(frames3d)
     open(os.path.join(out, id + '.lrh'), 'wb').write(h)
-    clips.append({'id': id, 'n': len(fotos), 'dur': round(len(fotos) / FPS, 3), 'bucle': bucle, 'entra': not bucle, 'sale': sale,
-                  'idaVuelta': False, 'archivo': id + '.lrj', 'bytes': len(b), 'hash': None, 'huesos': id + '.lrh', 'huesosBytes': len(h)})
+    clips.append({'id': id, 'n': len(frames3d), 'dur': round(len(frames3d) / FPS, 3), 'bucle': bucle, 'entra': not bucle, 'sale': sale,
+                  'idaVuelta': False, 'archivo': None, 'bytes': 0, 'hash': None, 'huesos': id + '.lrh', 'huesosBytes': len(h)})
 
 n = 4 * FPS
-clip('idle', [foto(i / FPS) for i in range(n)], True, False, [huesos(0.25 * math.sin(2 * math.pi * i / n), 0.1 * math.sin(2 * math.pi * i / n)) for i in range(n)])
+clip('idle', True, False, [huesos(0.25 * math.sin(2 * math.pi * i / n), 0.1 * math.sin(2 * math.pi * i / n)) for i in range(n)])
 n = 3 * FPS
 def saludo3d(i):
     k = math.sin(math.pi * i / (n - 1))
     return huesos(0, k * (2.5 + 0.35 * math.sin(i / FPS * 9)))
-clip('standing-greeting', [foto(i / FPS, saludo=math.sin(math.pi * i / (n - 1))) for i in range(n)], False, True, [saludo3d(i) for i in range(n)])
+clip('standing-greeting', False, True, [saludo3d(i) for i in range(n)])
 open(os.path.join(out, 'quieta.jpg'), 'wb').write(foto(0))
 for i in range(3):
     open(os.path.join(out, f'cara_{i}.png'), 'wb').write(foto(i * 0.25, png=True, tam=(160, 160)))
-vb = lrj([foto(0, giro=2 * math.pi * i / 36) for i in range(36)])
-open(os.path.join(out, 'vuelta.lrj'), 'wb').write(vb)
 fb, V, T = figura()
 open(os.path.join(out, 'figura.l3d'), 'wb').write(fb)
-ind = {'version': 2, 'fps': FPS, 'w': W, 'h': H, 'cuerpo': True, 'quieta': 'quieta.jpg', 'caras': [f'cara_{i}.png' for i in range(3)],
-       'clips': clips, 'vuelta': {'archivo': 'vuelta.lrj', 'n': 36, 'bytes': len(vb)},
+ind = {'version': 4, 'fps': FPS, 'cuerpo': True, 'quieta': 'quieta.jpg', 'caras': [f'cara_{i}.png' for i in range(3)], 'clips': clips,
        'figura': {'archivo': 'figura.l3d', 'bytes': len(fb), 'huesos': 3, 'tris': T, 'verts': V},
-       'bytes': sum(c['bytes'] + c['huesosBytes'] for c in clips) + len(vb) + len(fb), 'clave': 'demo'}
+       'bytes': sum(c['huesosBytes'] for c in clips) + len(fb), 'clave': 'demo'}
 json.dump(ind, open(os.path.join(out, 'indice.json'), 'w'), indent=1)
 print('paquete de prueba:', len(clips), 'movimientos, figura de', T, 'triángulos,', ind['bytes'], 'bytes')

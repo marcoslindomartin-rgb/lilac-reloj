@@ -4,18 +4,18 @@ App de Apple Watch para tener a Lilac (un asistente de escritorio propio) siempr
 con el mismo avatar que tiene puesto en el PC y haciendo lo mismo que allí, a la vez.
 
 - **Pantalla principal:**
-  - la hora y la fecha, y debajo el avatar haciendo sus movimientos capturados;
+  - el avatar en 3D en toda la pantalla, haciendo sus movimientos capturados, y encima, transparentes, la hora y
+    la fecha;
   - si Lilac le cuenta qué movimiento está haciendo y en qué segundo, el reloj hace el mismo, con un segundo
     de retraso como mucho;
   - debajo, lo que está haciendo (pensando, trabajando…) o, mientras habla, lo que dice;
   - con la muñeca bajada, la pantalla negra (apagada) o solo la hora tenue; al girarla, vuelve y, si hacía
     rato, saluda.
-  - Tocarla: saluda. Arrastrar: la gira. Corona: la acerca o la aleja. Mantener pulsado: ajustes.
-- **Dos formas de verla** (ajustes), para compararlas en el reloj:
-  - **Fotos:** grabadas por Lilac en el PC tal como lo dibuja allí (su luz, sus colores); con el dedo gira
-    alrededor sobre una vuelta grabada de 36 fotos, y al soltarla vuelve a mirarte;
-  - **3D:** su gemelo 3D en SceneKit, con la malla aligerada (unos 20.000 triángulos) y los mismos
-    movimientos que en el PC; con el dedo se gira del todo, en cualquier dirección.
+  - Tocarla: saluda. Arrastrar: la gira del todo, en cualquier dirección. Corona: la acerca o la aleja. Mantener
+    pulsado: ajustes.
+  - El micro: dictado del reloj, que Lilac lleva al chat. Su voz suena por el altavoz mientras se la ve.
+- **El 3D:** su gemelo en SceneKit, con la malla aligerada (unos 20.000 triángulos) y los mismos movimientos que
+  en el PC. (Hubo también un modo de fotos grabadas; está guardado en la rama `con-fotos`.)
 - **Complicación:** su cara en la esfera (circular, de esquina, rectangular o en línea).
 - **App del iPhone:** lleva dentro la del reloj (Apple no instala una app de reloj sola), le pasa la dirección
   de Lilac y le hace de puente: estado, paquete del avatar y medidas.
@@ -27,10 +27,9 @@ fotograma, y hace un **paquete**:
 - `indice.json`;
 - `quieta.jpg`;
 - `cara_0..2.png`;
-- un `.lrj` por movimiento: «LRJ1», fps, ancho, alto, cuántas fotos, el tamaño de cada una y las fotos;
-- `vuelta.lrj`: quieta, girando de 10 en 10 grados;
-- para el 3D, `figura.l3d` (malla, piel y texturas pequeñas) y un `.lrh` por movimiento (por foto y hueso:
-  posición, giro y escala de su matriz de piel). Cada hueso es un nodo suelto que se coloca con eso.
+- `figura.l3d`: malla, piel y texturas pequeñas;
+- un `.lrh` por movimiento: por fotograma y hueso, posición, giro y escala de su matriz de piel. Cada hueso es
+  un nodo suelto que se coloca con eso. Un busto lleva un solo hueso, con su vida (mira y respira).
 
 Lo sirve en `/m/reloj/<avatar>/…`, solo dentro de su red. El reloj lo trae directo o a través del iPhone, y lo
 guarda. Al cambiar de avatar en el PC, se trae el nuevo. En este repositorio no hay ningún avatar: llegan
@@ -59,7 +58,7 @@ El código no lleva direcciones, claves ni datos personales: la dirección se es
 
 | Carpeta | Qué es |
 | --- | --- |
-| `Watch/` | App del reloj (SwiftUI):<br>• `Enlace`: estado y paquete<br>• `Almacen`: paquetes guardados<br>• `Animador`: qué movimiento toca y en qué punto<br>• `Fotos`: descompresión por adelantado y vuelta<br>• `Figura3D`: el gemelo 3D (SceneKit)<br>• `Medidor`: fluidez y batería<br>• `Orbe`: espera |
+| `Watch/` | App del reloj (SwiftUI):<br>• `Enlace`: estado, paquete, dictado y voz<br>• `Almacen`: paquetes guardados<br>• `AvatarVisto`: el avatar que se ve y su foto quieta<br>• `Animador`: qué movimiento toca y en qué punto<br>• `Figura3D`: el gemelo 3D (SceneKit)<br>• `Voz`: su voz por el altavoz<br>• `Medidor`: fluidez y batería<br>• `Orbe`: espera |
 | `Complicacion/` | Complicación (WidgetKit) con la cara del avatar |
 | `iOS/` | App del iPhone: dirección y puente con el reloj (WatchConnectivity) |
 | `Comun/` | Estado de Lilac (`/m/estado`) y formato del paquete |

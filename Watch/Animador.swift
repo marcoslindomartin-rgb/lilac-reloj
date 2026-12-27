@@ -3,9 +3,8 @@
 // conexión descontado). Si no, vivo por mi cuenta como en el PC: el reposo y, de vez en cuando, un gesto.
 // Al tocarme, saludo; al girar la muñeca para verme, de vez en cuando también.
 //
-// Sirve igual para las fotos que para el gemelo 3D (los dos se graban en las mismas fotos del PC): el
-// repertorio dice qué movimientos hay ya en el reloj. Se usa desde el hilo principal y desde el de SceneKit,
-// así que todo va con candado.
+// El repertorio (mi gemelo 3D) dice qué movimientos hay ya en el reloj. Se usa desde el hilo principal y desde
+// el de SceneKit, así que todo va con candado.
 import Foundation
 
 /// Lo que puedo hacer: el índice del paquete y qué movimientos están ya en el reloj.
@@ -24,7 +23,7 @@ final class Animador {
         let bucle: Bool
         let delPC: Bool
     }
-    /// Un punto de un movimiento: x en fotos (con decimales: el 3D va entre una y otra).
+    /// Un punto de un movimiento: x en fotogramas (con decimales: el 3D va entre uno y otro).
     struct Punto {
         let clip: String
         let x: Double

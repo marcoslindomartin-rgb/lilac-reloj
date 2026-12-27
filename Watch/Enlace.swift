@@ -14,8 +14,8 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
     @Published var estado: EstadoLilac?
     @Published var via: String = ""
     @Published var ultima: Date?
-    /// El paquete que se ve (el último que tiene ya su reposo) y cómo va el que se está trayendo.
-    @Published var fotos: Fotos?
+    /// El avatar que se ve (el último que tiene ya algo que enseñar) y cómo va el que se está trayendo.
+    @Published var visto: AvatarVisto?
     @Published var trayendo: (avatar: String, hechos: Int, total: Int)?
     @Published var preparandoEnPC: Double?
     /// Lo último que dictaste y cuándo (para decirte adónde fue).
@@ -37,8 +37,8 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
         }
         // (Al abrir: el último paquete que se vio, sin esperar al PC.)
         if let a = UserDefaults.standard.string(forKey: "avatarVisto"), let ind = almacen.indice(a) {
-            let f = Fotos(avatar: a, indice: ind)
-            if f.tiene(ind.reposo) { fotos = f }
+            let v = AvatarVisto(avatar: a, indice: ind)
+            if v.listo { visto = v }
         }
     }
 
@@ -117,13 +117,13 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
         }
     }
 
-    /// Que se vea este paquete (en cuanto tiene su reposo).
+    /// Que se vea este avatar (en cuanto tiene algo que enseñar; su 3D, al llegar, lo carga la vista).
     @MainActor
     private func mostrar(_ avatar: String, _ ind: IndicePaquete) {
-        if fotos?.avatar == avatar, fotos?.indice == ind { return }
-        let f = Fotos(avatar: avatar, indice: ind)
-        guard f.tiene(ind.reposo) else { return }
-        fotos = f
+        if visto?.avatar == avatar, visto?.indice == ind { return }
+        let v = AvatarVisto(avatar: avatar, indice: ind)
+        guard v.listo else { return }
+        visto = v
         UserDefaults.standard.set(avatar, forKey: "avatarVisto")
         almacen.marcarUsado(avatar)
         almacen.limpiar(guardando: avatar)

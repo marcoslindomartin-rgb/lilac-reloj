@@ -1,4 +1,4 @@
-// Lilac en el Apple Watch: la hora y yo, con lo que estoy haciendo en el PC (en fotos o en 3D).
+// Lilac en el Apple Watch: la hora y yo, con lo que estoy haciendo en el PC (en 3D).
 import SwiftUI
 
 @main

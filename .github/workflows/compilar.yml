@@ -1,7 +1,7 @@
 # Compila Lilac para el reloj en un Mac de GitHub (gratis en repositorios públicos) y deja un .ipa como
 # artefacto, firmado sin certificado (solo con sus permisos): lo firma de verdad e instala después, en
 # Windows, WatchBridge con un Apple ID gratuito.
-# Además, en el simulador del reloj: la app con un paquete de prueba dibujado, y unas capturas.
+# Además, en el simulador del reloj: la app con un muñeco 3D de prueba dibujado, y unas capturas.
 # (Todo en un solo trabajo: los Mac de GitHub escasean a veces y así basta con uno por compilación. Si llega
 # otra subida mientras tanto, la anterior se cancela.)
 name: Compilar
@@ -89,20 +89,12 @@ jobs:
           xcrun simctl spawn "$U" defaults write "$ID" avatarVisto demo
           mkdir -p capturas
           foto() { xcrun simctl io "$U" screenshot "capturas/$1.png" || true; }
-          # 1. En fotos, girada 90 grados (la vuelta) y luego moviéndose.
-          xcrun simctl spawn "$U" defaults write "$ID" modoVista fotos
-          xcrun simctl spawn "$U" defaults write "$ID" giroPrueba -float 90
-          xcrun simctl launch "$U" "$ID"
-          sleep 1; foto fotos-giro90
-          for t in 6 10 14 24; do sleep 3; foto "fotos-$t"; done
-          xcrun simctl terminate "$U" "$ID" || true
-          # 2. En 3D, de frente y moviéndose.
-          xcrun simctl spawn "$U" defaults write "$ID" modoVista 3d
+          # 1. De frente y moviéndome.
           xcrun simctl spawn "$U" defaults delete "$ID" giroPrueba || true
           xcrun simctl launch "$U" "$ID"
           for t in 3 6 9 12; do sleep 3; foto "3d-$t"; done
           xcrun simctl terminate "$U" "$ID" || true
-          # 3. En 3D, girada 120 grados y algo desde arriba.
+          # 2. Girada 120 grados y algo desde arriba.
           xcrun simctl spawn "$U" defaults write "$ID" giroPrueba -float 120
           xcrun simctl launch "$U" "$ID"
           sleep 3; foto 3d-giro120

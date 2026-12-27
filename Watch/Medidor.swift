@@ -1,4 +1,4 @@
-// Lo que el reloj mide de sí mismo mientras me ves: fotos por segundo de verdad, batería que gasta y memoria
+// Lo que el reloj mide de sí mismo mientras me ves: fotogramas por segundo de verdad, batería que gasta y memoria
 // libre. Cada 5 minutos se lo manda a Lilac (que lo apunta en el PC), así puedo ajustar la calidad sin un Mac.
 import Foundation
 import WatchKit
@@ -13,14 +13,14 @@ final class Medidor {
     private var inicio = Date()
     private(set) var fps: Double = 0
     private var muestras: [Double] = []
-    /// (Las fotos se cuentan en el hilo principal; el 3D, en el de SceneKit.)
+    /// (Se cuenta en el hilo de SceneKit y se lee en el principal.)
     private let candado = NSLock()
 
     init() {
         WKInterfaceDevice.current().isBatteryMonitoringEnabled = true
     }
 
-    /// Una foto (o un fotograma del 3D) dibujada.
+    /// Un fotograma del 3D dibujado.
     func cuadro() {
         candado.lock(); defer { candado.unlock() }
         cuadros += 1
@@ -41,7 +41,7 @@ final class Medidor {
         desde = Date()
     }
 
-    func quizaInformar(_ enlace: Enlace, avatar: String?, fpsPaquete: Int?, modo: String = "fotos", tris: Int? = nil) {
+    func quizaInformar(_ enlace: Enlace, avatar: String?, fpsPaquete: Int?, modo: String = "3d", tris: Int? = nil) {
         candado.lock(); defer { candado.unlock() }
         let b = WKInterfaceDevice.current().batteryLevel
         if bateriaInicio < 0, b >= 0 { bateriaInicio = b; inicio = Date() }

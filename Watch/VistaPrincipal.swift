@@ -46,7 +46,8 @@ struct VistaPrincipal: View {
                     cabecera
                     ZStack(alignment: .bottom) {
                         contenido
-                        pie.padding(.bottom, 2)
+                        // (A los dos lados, sitio para el micro: lo de abajo no pasa por debajo de él.)
+                        pie.padding(.horizontal, 34).padding(.bottom, 2)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }

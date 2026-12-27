@@ -4,7 +4,7 @@ import Foundation
 import ImageIO
 import UIKit
 
-final class Fotos {
+final class Fotos: Repertorio {
     let avatar: String
     let indice: IndicePaquete
     private var abiertos: [String: LRJ] = [:]
@@ -25,11 +25,34 @@ final class Fotos {
         return Almacen.shared.tiene(avatar, c.archivo, bytes: c.bytes)
     }
 
+    /// La vuelta (36 fotos, de 10 en 10 grados), para girarme con el dedo.
+    static let claveVuelta = "__vuelta"
+    var tieneVuelta: Bool {
+        guard let v = indice.vuelta else { return false }
+        return Almacen.shared.tiene(avatar, v.archivo, bytes: v.bytes)
+    }
+
     private func lrj(_ clip: String) -> LRJ? {
         if let l = abiertos[clip] { return l }
-        guard let c = indice.clip(clip), tiene(clip), let l = LRJ(url: Almacen.shared.url(avatar, c.archivo)) else { return nil }
+        let archivo: String
+        if clip == Fotos.claveVuelta {
+            guard let v = indice.vuelta, tieneVuelta else { return nil }
+            archivo = v.archivo
+        } else {
+            guard let c = indice.clip(clip), tiene(clip) else { return nil }
+            archivo = c.archivo
+        }
+        guard let l = LRJ(url: Almacen.shared.url(avatar, archivo)) else { return nil }
         abiertos[clip] = l
         return l
+    }
+
+    /// La foto de la vuelta para ese giro (en grados; hacia la derecha, positivo: como el dedo).
+    func vuelta(grados: Double) -> UIImage? {
+        guard let n = indice.vuelta?.n, n > 0 else { return nil }
+        // (En el PC, cada foto gira 360/n grados hacia la izquierda de la pantalla.)
+        let i = Int((-grados / (360 / Double(n))).rounded())
+        return imagen(Fotos.claveVuelta, i, adelante: grados >= 0 ? -1 : 1)
     }
 
     private static func descomprimir(_ d: Data) -> UIImage? {

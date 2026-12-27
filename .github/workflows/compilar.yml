@@ -88,9 +88,26 @@ jobs:
           cp demo/* "$C/Library/Application Support/paquetes/demo/"
           xcrun simctl spawn "$U" defaults write "$ID" avatarVisto demo
           mkdir -p capturas
+          foto() { xcrun simctl io "$U" screenshot "capturas/$1.png" || true; }
+          # 1. En fotos, girada 90 grados (la vuelta) y luego moviéndose.
+          xcrun simctl spawn "$U" defaults write "$ID" modoVista fotos
+          xcrun simctl spawn "$U" defaults write "$ID" giroPrueba -float 90
           xcrun simctl launch "$U" "$ID"
-          for t in 4 5 6 12 24 26; do sleep 2; xcrun simctl io "$U" screenshot "capturas/a-$t.png" || true; done
-          xcrun simctl spawn "$U" log show --last 2m --style compact --predicate 'process == "LilacRelojWatch"' > capturas/registro.txt 2>&1 || true
+          sleep 2; foto fotos-giro90
+          for t in 6 10 14 24; do sleep 3; foto "fotos-$t"; done
+          xcrun simctl terminate "$U" "$ID" || true
+          # 2. En 3D, de frente y moviéndose.
+          xcrun simctl spawn "$U" defaults write "$ID" modoVista 3d
+          xcrun simctl spawn "$U" defaults delete "$ID" giroPrueba || true
+          xcrun simctl launch "$U" "$ID"
+          for t in 3 6 9 12; do sleep 3; foto "3d-$t"; done
+          xcrun simctl terminate "$U" "$ID" || true
+          # 3. En 3D, girada 120 grados y algo desde arriba.
+          xcrun simctl spawn "$U" defaults write "$ID" giroPrueba -float 120
+          xcrun simctl launch "$U" "$ID"
+          sleep 3; foto 3d-giro120
+          sleep 3; foto 3d-giro120-b
+          xcrun simctl spawn "$U" log show --last 4m --style compact --predicate 'process == "LilacRelojWatch"' > capturas/registro.txt 2>&1 || true
           tail -40 capturas/registro.txt || true
           ls -la capturas
       - uses: actions/upload-artifact@v4

@@ -1,5 +1,7 @@
 // El paquete de un avatar para el reloj, tal como lo hace Lilac en el PC (lilac-3d\reloj.js): indice.json,
 // quieta.jpg (la foto para la muñeca bajada), cara_0..2.png (la complicación) y un .lrj por movimiento.
+// Desde la versión 2: vuelta.lrj (36 fotos girando, para girarme con el dedo), figura.l3d (mi malla, para el
+// gemelo 3D) y un .lrh por movimiento (dónde está cada hueso en cada foto).
 import Foundation
 
 struct IndicePaquete: Codable, Equatable {
@@ -14,6 +16,21 @@ struct IndicePaquete: Codable, Equatable {
         let archivo: String
         let bytes: Int
         let hash: String?
+        /// Sus huesos, para el gemelo 3D (versión 2).
+        let huesos: String?
+        let huesosBytes: Int?
+    }
+    struct Vuelta: Codable, Equatable {
+        let archivo: String
+        let n: Int
+        let bytes: Int
+    }
+    struct Figura: Codable, Equatable {
+        let archivo: String
+        let bytes: Int
+        let huesos: Int
+        let tris: Int
+        let verts: Int
     }
     struct Archivo: Equatable {
         let nombre: String
@@ -30,6 +47,8 @@ struct IndicePaquete: Codable, Equatable {
     let clips: [Clip]
     let bytes: Int?
     let clave: String?
+    let vuelta: Vuelta?
+    let figura: Figura?
 
     /// El reposo: el bucle de siempre (los bustos tienen el suyo, de ida y vuelta).
     var reposo: String { clips.contains { $0.id == "idle" } ? "idle" : (clips.first { $0.bucle }?.id ?? "") }
@@ -47,7 +66,15 @@ struct IndicePaquete: Codable, Equatable {
             let ia = primero.firstIndex(of: a.id) ?? 99, ib = primero.firstIndex(of: b.id) ?? 99
             return ia != ib ? ia < ib : a.bytes < b.bytes
         }
-        l += orden.map { Archivo(nombre: $0.archivo, bytes: $0.bytes) }
+        // (Tras el reposo, la vuelta y la malla 3D; cada movimiento con sus huesos detrás.)
+        for (k, c) in orden.enumerated() {
+            l.append(Archivo(nombre: c.archivo, bytes: c.bytes))
+            if k == 0 {
+                if let v = vuelta { l.append(Archivo(nombre: v.archivo, bytes: v.bytes)) }
+                if let f = figura { l.append(Archivo(nombre: f.archivo, bytes: f.bytes)) }
+            }
+            if let h = c.huesos { l.append(Archivo(nombre: h, bytes: c.huesosBytes ?? 0)) }
+        }
         return l
     }
 }

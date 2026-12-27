@@ -1,0 +1,376 @@
+// Mi gemelo 3D en el reloj (27/12/2026: «lo ideal es que pueda moverte en la pantalla con el dedo»).
+// Lilac, en el PC, me deja aligerada en figura.l3d (mi malla, con su piel y sus texturas pequeñas) y, por cada
+// movimiento, dónde está cada hueso en cada foto (.lrh), tal como me mueve allí: aquí cada hueso es un nodo
+// suelto de la figura y se coloca con eso (entre foto y foto, a medio camino), y SceneKit mueve la malla.
+// Me giras con el dedo, del todo y en cualquier dirección, como una bola («rotación total»), y me
+// acercas con la corona: lo que gira es la cámara, con sus luces (así la luz no cambia al girarme, como si
+// me giraras a mí). Al soltarme, me quedo como me dejas; al rato sin tocarme, vuelvo despacio a mirarte.
+//
+//   figura.l3d: «L3D1», el tamaño del JSON (u32), el JSON (verts, tris, huesos, idx 16|32, bb, partes:
+//     {pos, nor, uv, ji, jw, idx, color, relieve} = [desde, bytes] tras el JSON) y los datos.
+//   <movimiento>.lrh: «LRH1», fps y huesos (u16), cuántas fotos (u32) y, por foto y hueso, 8 float32
+//     (posición, giro x y z w, escala), en el espacio de la figura.
+import Foundation
+import ImageIO
+import SceneKit
+import simd
+import UIKit
+
+/// Los huesos de un movimiento, leídos sin cargarlos enteros.
+struct LRH {
+    let datos: Data
+    let fps: Int
+    let huesos: Int
+    let n: Int
+
+    init?(url: URL) {
+        guard let d = try? Data(contentsOf: url, options: .alwaysMapped), d.count >= 12 else { return nil }
+        guard d.prefix(4) == Data("LRH1".utf8) else { return nil }
+        let b0 = d.startIndex
+        func u16(_ o: Int) -> Int { Int(d[b0 + o]) | (Int(d[b0 + o + 1]) << 8) }
+        let f = u16(4), h = u16(6), c = u16(8) | (u16(10) << 16)
+        guard h > 0, c > 0, d.count >= 12 + c * h * 32 else { return nil }
+        fps = f
+        huesos = h
+        n = c
+        datos = d
+    }
+
+    /// Posición, giro y escala del hueso b en la foto f.
+    func hueso(_ f: Int, _ b: Int) -> (p: simd_float3, q: simd_quatf, s: Float) {
+        let o = 12 + (max(0, min(n - 1, f)) * huesos + b) * 32
+        return datos.withUnsafeBytes { (r: UnsafeRawBufferPointer) -> (p: simd_float3, q: simd_quatf, s: Float) in
+            func x(_ k: Int) -> Float { r.loadUnaligned(fromByteOffset: o + 4 * k, as: Float.self) }
+            return (p: simd_float3(x(0), x(1), x(2)), q: simd_quatf(ix: x(3), iy: x(4), iz: x(5), r: x(6)), s: x(7))
+        }
+    }
+}
+
+struct InfoL3D: Decodable {
+    let v: Int
+    let verts: Int
+    let tris: Int
+    let huesos: Int
+    let idx: Int
+    let bb: [Float]
+    let partes: [String: [Int]?]
+    let uvArriba: Bool?
+}
+
+final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
+    let avatar: String
+    let indice: IndicePaquete
+    let escena = SCNScene()
+    let camara = SCNNode()
+    let tris: Int
+    private let orbita = SCNNode()
+    private let figura = SCNNode()
+    private var huesos: [SCNNode] = []
+    private var pistas: [String: LRH] = [:]
+    private let candado = NSLock()
+    private var centro = simd_float3(0, 0, 0)
+    private var alto: Float = 1.8
+    private var distancia: Float = 5
+
+    // Lo que pone la vista (desde el hilo principal; se lee en el de SceneKit).
+    /// Cómo está girada la cámara alrededor de mí (sin topes: cualquier giro).
+    private var giro = simd_quatf(angle: 0, axis: simd_float3(0, 1, 0))
+    private var zoom: Float = 1
+    private var tocando = false
+    private var soltado = Date.distantPast
+    weak var animador: Animador?
+    var sigoAlPC = false
+
+    init?(avatar: String, indice: IndicePaquete) {
+        guard let f = indice.figura else { return nil }
+        let url = Almacen.shared.url(avatar, f.archivo)
+        guard Almacen.shared.tiene(avatar, f.archivo, bytes: f.bytes),
+              let d = try? Data(contentsOf: url, options: .alwaysMapped), d.count > 8,
+              d.prefix(4) == Data("L3D1".utf8) else { return nil }
+        let jl = Int(d[d.startIndex + 4]) | Int(d[d.startIndex + 5]) << 8 | Int(d[d.startIndex + 6]) << 16 | Int(d[d.startIndex + 7]) << 24
+        guard d.count >= 8 + jl, let info = try? JSONDecoder().decode(InfoL3D.self, from: d.subdata(in: (d.startIndex + 8)..<(d.startIndex + 8 + jl))) else { return nil }
+        let base = d.startIndex + 8 + jl
+        func trozo(_ k: String) -> Data? {
+            guard let p = info.partes[k] ?? nil, p.count == 2, base + p[0] + p[1] <= d.endIndex else { return nil }
+            return d.subdata(in: (base + p[0])..<(base + p[0] + p[1]))
+        }
+        guard let pos = trozo("pos"), let idx = trozo("idx") else { return nil }
+        self.avatar = avatar
+        self.indice = indice
+        self.tris = info.tris
+        super.init()
+
+        // La malla.
+        let V = info.verts
+        var fuentes = [SCNGeometrySource(data: pos, semantic: .vertex, vectorCount: V, usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4, dataOffset: 0, dataStride: 12)]
+        if let n = trozo("nor") {
+            fuentes.append(SCNGeometrySource(data: n, semantic: .normal, vectorCount: V, usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4, dataOffset: 0, dataStride: 12))
+        }
+        if var uv = trozo("uv") {
+            // (Por si SceneKit leyera la v al revés que glTF: ajuste de prueba, «voltearUV» en los ajustes.)
+            if UserDefaults.standard.bool(forKey: "voltearUV") { uv = Figura3D.voltear(uv) }
+            fuentes.append(SCNGeometrySource(data: uv, semantic: .texcoord, vectorCount: V, usesFloatComponents: true, componentsPerVector: 2, bytesPerComponent: 4, dataOffset: 0, dataStride: 8))
+        }
+        let elemento = SCNGeometryElement(data: idx, primitiveType: .triangles, primitiveCount: info.tris, bytesPerIndex: info.idx == 16 ? 2 : 4)
+        let geo = SCNGeometry(sources: fuentes, elements: [elemento])
+        let m = SCNMaterial()
+        m.lightingModel = .physicallyBased
+        if let c = trozo("color").flatMap(Figura3D.imagen) { m.diffuse.contents = c } else { m.diffuse.contents = UIColor(red: 0.7, green: 0.6, blue: 0.95, alpha: 1) }
+        if let r = trozo("relieve").flatMap(Figura3D.imagen) { m.normal.contents = r }
+        m.diffuse.mipFilter = .linear
+        m.metalness.contents = NSNumber(value: 0.25)
+        m.roughness.contents = NSNumber(value: 0.55)
+        m.isDoubleSided = true
+        geo.materials = [m]
+        let malla = SCNNode(geometry: geo)
+        figura.addChildNode(malla)
+
+        // Su piel: un nodo suelto por hueso, colgado de la figura (su colocación ya trae la inversa de reposo).
+        let B = info.huesos
+        if B > 0, let ji = trozo("ji"), let jw = trozo("jw") {
+            huesos = (0..<B).map { _ in SCNNode() }
+            huesos.forEach { figura.addChildNode($0) }
+            let indices = SCNGeometrySource(data: ji, semantic: .boneIndices, vectorCount: V, usesFloatComponents: false, componentsPerVector: 4, bytesPerComponent: 2, dataOffset: 0, dataStride: 8)
+            let pesos = SCNGeometrySource(data: jw, semantic: .boneWeights, vectorCount: V, usesFloatComponents: true, componentsPerVector: 4, bytesPerComponent: 4, dataOffset: 0, dataStride: 16)
+            let ident = [NSValue](repeating: NSValue(scnMatrix4: SCNMatrix4Identity), count: B)
+            let piel = SCNSkinner(baseGeometry: geo, bones: huesos, boneInverseBindTransforms: ident, boneWeights: pesos, boneIndices: indices)
+            malla.skinner = piel
+            piel.skeleton = figura
+            encuadrar(pos: pos, ji: ji, jw: jw, V: V)
+        } else if info.bb.count == 6 {
+            centro = simd_float3((info.bb[0] + info.bb[3]) / 2, (info.bb[1] + info.bb[4]) / 2, (info.bb[2] + info.bb[5]) / 2)
+            alto = max(0.1, info.bb[4] - info.bb[1])
+        }
+        escena.rootNode.addChildNode(figura)
+        montarLuzYCamara()
+        suelo()
+        // (Pruebas en el simulador, sin dedo: «giroPrueba» en grados, unos segundos y vuelve.)
+        let gp = Float(UserDefaults.standard.double(forKey: "giroPrueba"))
+        if gp != 0 {
+            giro = simd_quatf(angle: -gp * .pi / 180, axis: simd_float3(0, 1, 0)) * simd_quatf(angle: -0.45, axis: simd_float3(1, 0, 0))
+            soltado = Date()
+        }
+    }
+
+    // MARK: Lo que pide la vista
+
+    /// El dedo se ha movido (dx, dy) puntos: giro lo mismo hacia donde va, sobre los ejes de la pantalla.
+    /// (La cámara da la vuelta al revés que el dedo: así parece que soy yo la que gira.)
+    func arrastrar(dx: Float, dy: Float) {
+        let k: Float = 0.014
+        candado.lock()
+        giro = simd_normalize(giro * simd_quatf(angle: -dx * k, axis: simd_float3(0, 1, 0)) * simd_quatf(angle: -dy * k, axis: simd_float3(1, 0, 0)))
+        tocando = true
+        candado.unlock()
+    }
+
+    func soltar() {
+        candado.lock(); tocando = false; soltado = Date(); candado.unlock()
+    }
+
+    func ponerZoom(_ z: Float) {
+        candado.lock(); zoom = max(0.7, min(3, z)); candado.unlock()
+    }
+
+    // MARK: Repertorio
+
+    private var presentes = Set<String>()
+    private let candadoTiene = NSLock()
+
+    /// (Se pregunta a cada fotograma: lo que ya está no se vuelve a mirar en el disco.)
+    func tiene(_ clip: String) -> Bool {
+        candadoTiene.lock(); defer { candadoTiene.unlock() }
+        if presentes.contains(clip) { return true }
+        guard let c = indice.clip(clip), let h = c.huesos, Almacen.shared.tiene(avatar, h, bytes: c.huesosBytes ?? 0) else { return false }
+        presentes.insert(clip)
+        return true
+    }
+
+    private func pista(_ clip: String) -> LRH? {
+        if let p = pistas[clip] { return p }
+        guard let c = indice.clip(clip), let h = c.huesos, tiene(clip), let p = LRH(url: Almacen.shared.url(avatar, h)), p.huesos == huesos.count else { return nil }
+        pistas[clip] = p
+        return p
+    }
+
+    // MARK: Cada fotograma (hilo de SceneKit)
+
+    func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
+        let ahora = Date()
+        candado.lock()
+        // Suelta un rato (10 s): vuelvo despacio a mirarte.
+        if !tocando, ahora.timeIntervalSince(soltado) > 10, 1 - abs(giro.real) > 1e-6 {
+            giro = simd_slerp(giro, simd_quatf(angle: 0, axis: simd_float3(0, 1, 0)), 0.05)
+        }
+        let g = giro, z = zoom
+        let an = animador, pc = sigoAlPC
+        candado.unlock()
+        orbita.simdOrientation = g
+        camara.simdPosition = simd_float3(0, 0, distancia / z)
+        if huesos.isEmpty {
+            // Un busto: respira y mira un poco a los lados.
+            let t = Float(time)
+            figura.simdOrientation = simd_quatf(angle: 0.07 * sin(t * 0.45), axis: simd_float3(0, 1, 0))
+            figura.simdScale = simd_float3(repeating: 1 + 0.006 * sin(t * 1.3))
+        } else if let an, let p = an.posicion(ahora, rep: self, sigoAlPC: pc), let lrh = pista(p.clip) {
+            colocar(lrh, p.x, bucle: indice.clip(p.clip)?.bucle ?? false)
+        }
+        Medidor.shared.cuadro()
+    }
+
+    /// Cada hueso, entre la foto de antes y la de después.
+    private func colocar(_ l: LRH, _ x: Double, bucle: Bool) {
+        let f0 = Int(x.rounded(.down))
+        let t = Float(x - Double(f0))
+        let f1 = bucle ? (f0 + 1) % l.n : min(f0 + 1, l.n - 1)
+        for (b, nodo) in huesos.enumerated() {
+            let a = l.hueso(f0, b)
+            if t < 0.001 {
+                nodo.simdPosition = a.p; nodo.simdOrientation = a.q; nodo.simdScale = simd_float3(repeating: a.s)
+                continue
+            }
+            let z = l.hueso(f1, b)
+            nodo.simdPosition = simd_mix(a.p, z.p, simd_float3(repeating: t))
+            nodo.simdOrientation = simd_slerp(a.q, z.q, t)
+            nodo.simdScale = simd_float3(repeating: a.s + (z.s - a.s) * t)
+        }
+    }
+
+    // MARK: Montaje
+
+    /// Dónde estoy en reposo (la primera foto del reposo, con unos cuantos vértices movidos a mano).
+    private func encuadrar(pos: Data, ji: Data, jw: Data, V: Int) {
+        guard let l = pista(indice.reposo) ?? indice.clips.lazy.compactMap({ self.pista($0.id) }).first else { return }
+        var mn = simd_float3(repeating: .greatestFiniteMagnitude), mx = -mn
+        let mats: [simd_float4x4] = (0..<l.huesos).map { b in
+            let h = l.hueso(0, b)
+            return simd_float4x4(translation: h.p) * simd_float4x4(h.q) * simd_float4x4(diagonal: simd_float4(h.s, h.s, h.s, 1))
+        }
+        pos.withUnsafeBytes { P in
+            ji.withUnsafeBytes { J in
+                jw.withUnsafeBytes { W in
+                    for i in stride(from: 0, to: V, by: 9) {
+                        let v = simd_float4(P.loadUnaligned(fromByteOffset: i * 12, as: Float.self), P.loadUnaligned(fromByteOffset: i * 12 + 4, as: Float.self), P.loadUnaligned(fromByteOffset: i * 12 + 8, as: Float.self), 1)
+                        var r = simd_float4(repeating: 0)
+                        for k in 0..<4 {
+                            let w = W.loadUnaligned(fromByteOffset: i * 16 + k * 4, as: Float.self)
+                            if w <= 0 { continue }
+                            let j = Int(J.loadUnaligned(fromByteOffset: i * 8 + k * 2, as: UInt16.self))
+                            if j < mats.count { r += w * (mats[j] * v) }
+                        }
+                        let p = simd_float3(r.x, r.y, r.z)
+                        mn = simd_min(mn, p); mx = simd_max(mx, p)
+                    }
+                }
+            }
+        }
+        guard mx.y > mn.y else { return }
+        centro = (mn + mx) / 2
+        alto = mx.y - mn.y
+        suelos = mn.y
+    }
+    private var suelos: Float?
+
+    private func montarLuzYCamara() {
+        let cam = SCNCamera()
+        cam.fieldOfView = 24
+        cam.zNear = 0.01
+        cam.zFar = 100
+        camara.camera = cam
+        // (Me ves entera con algo de aire: como en las fotos, 1,3 veces mi altura.)
+        distancia = (alto * 0.65) / tan(Float(12) * .pi / 180)
+        orbita.simdPosition = centro
+        orbita.addChildNode(camara)
+        escena.rootNode.addChildNode(orbita)
+        // Las luces van con la cámara: una principal arriba a la izquierda, un relleno lila y un contraluz.
+        func luz(_ tipo: SCNLight.LightType, _ intensidad: CGFloat, _ color: UIColor, _ x: Float, _ y: Float) {
+            let l = SCNLight()
+            l.type = tipo
+            l.intensity = intensidad
+            l.color = color
+            let n = SCNNode()
+            n.light = l
+            n.simdOrientation = simd_quatf(angle: y, axis: simd_float3(0, 1, 0)) * simd_quatf(angle: x, axis: simd_float3(1, 0, 0))
+            orbita.addChildNode(n)
+        }
+        luz(.directional, 1300, UIColor(red: 1, green: 0.97, blue: 0.92, alpha: 1), -0.6, -0.5)
+        luz(.directional, 450, UIColor(red: 0.75, green: 0.62, blue: 1, alpha: 1), -0.1, 0.9)
+        luz(.directional, 900, UIColor(red: 0.6, green: 0.85, blue: 1, alpha: 1), -0.3, .pi)
+        let amb = SCNLight()
+        amb.type = .ambient
+        amb.intensity = 260
+        amb.color = UIColor(red: 0.85, green: 0.8, blue: 1, alpha: 1)
+        let na = SCNNode()
+        na.light = amb
+        escena.rootNode.addChildNode(na)
+        escena.lightingEnvironment.contents = Figura3D.degradado(arriba: (0.55, 0.5, 0.75), abajo: (0.05, 0.04, 0.1))
+        escena.lightingEnvironment.intensity = 0.9
+        escena.background.contents = UIColor.black
+    }
+
+    /// El anillo lila del suelo, como el escenario del PC.
+    private func suelo() {
+        let lado = CGFloat(alto * 0.95)
+        let plano = SCNPlane(width: lado, height: lado)
+        let m = SCNMaterial()
+        m.lightingModel = .constant
+        m.diffuse.contents = UIColor.black
+        m.emission.contents = Figura3D.anillo()
+        m.blendMode = .add
+        m.writesToDepthBuffer = false
+        m.isDoubleSided = true
+        plano.materials = [m]
+        let n = SCNNode(geometry: plano)
+        n.simdOrientation = simd_quatf(angle: -.pi / 2, axis: simd_float3(1, 0, 0))
+        n.simdPosition = simd_float3(centro.x, (suelos ?? (centro.y - alto / 2)) + 0.005, centro.z)
+        figura.addChildNode(n)
+    }
+
+    // MARK: Imágenes
+
+    static func imagen(_ d: Data) -> CGImage? {
+        guard let src = CGImageSourceCreateWithData(d as CFData, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(src, 0, nil)
+    }
+
+    static func voltear(_ uv: Data) -> Data {
+        var f = [Float](repeating: 0, count: uv.count / 4)
+        _ = f.withUnsafeMutableBytes { uv.copyBytes(to: $0) }
+        for i in stride(from: 1, to: f.count, by: 2) { f[i] = 1 - f[i] }
+        return f.withUnsafeBytes { Data($0) }
+    }
+
+    private static func lienzo(_ w: Int, _ h: Int, _ dibuja: (CGContext) -> Void) -> CGImage? {
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        dibuja(ctx)
+        return ctx.makeImage()
+    }
+
+    static func degradado(arriba: (CGFloat, CGFloat, CGFloat), abajo: (CGFloat, CGFloat, CGFloat)) -> CGImage? {
+        lienzo(64, 32) { ctx in
+            let cs = CGColorSpaceCreateDeviceRGB()
+            guard let g = CGGradient(colorsSpace: cs, colors: [CGColor(red: arriba.0, green: arriba.1, blue: arriba.2, alpha: 1), CGColor(red: abajo.0, green: abajo.1, blue: abajo.2, alpha: 1)] as CFArray, locations: [0, 1]) else { return }
+            ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: 32), end: CGPoint(x: 0, y: 0), options: [])
+        }
+    }
+
+    static func anillo() -> CGImage? {
+        lienzo(128, 128) { ctx in
+            let cs = CGColorSpaceCreateDeviceRGB()
+            let c = CGPoint(x: 64, y: 64)
+            guard let g = CGGradient(colorsSpace: cs, colors: [
+                CGColor(red: 0.45, green: 0.3, blue: 0.8, alpha: 0.5), CGColor(red: 0.2, green: 0.12, blue: 0.4, alpha: 0.2), CGColor(red: 0, green: 0, blue: 0, alpha: 0),
+            ] as CFArray, locations: [0, 0.6, 1]) else { return }
+            ctx.drawRadialGradient(g, startCenter: c, startRadius: 0, endCenter: c, endRadius: 64, options: [])
+            ctx.setStrokeColor(CGColor(red: 0.6, green: 0.85, blue: 1, alpha: 0.8))
+            ctx.setLineWidth(2)
+            ctx.strokeEllipse(in: CGRect(x: 14, y: 14, width: 100, height: 100))
+        }
+    }
+}
+
+extension simd_float4x4 {
+    init(translation t: simd_float3) {
+        self.init(simd_float4(1, 0, 0, 0), simd_float4(0, 1, 0, 0), simd_float4(0, 0, 1, 0), simd_float4(t.x, t.y, t.z, 1))
+    }
+}

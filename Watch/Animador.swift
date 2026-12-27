@@ -1,7 +1,18 @@
-// Qué foto toca en cada instante. Si el PC me cuenta lo que hago (estado.reloj.mov), hago lo mismo a la vez:
-// el mismo movimiento, en el mismo segundo (con el retraso de la conexión descontado). Si no, vivo por mi
-// cuenta como en el PC: el reposo y, de vez en cuando, un gesto. Al tocarme, saludo.
+// Qué toca en cada instante: qué movimiento y en qué punto de él. Si el PC me cuenta lo que hago
+// (estado.reloj.mov), hago lo mismo a la vez: el mismo movimiento, en el mismo segundo (con el retraso de la
+// conexión descontado). Si no, vivo por mi cuenta como en el PC: el reposo y, de vez en cuando, un gesto.
+// Al tocarme, saludo; al girar la muñeca para verme, de vez en cuando también.
+//
+// Sirve igual para las fotos que para el gemelo 3D (los dos se graban en las mismas fotos del PC): el
+// repertorio dice qué movimientos hay ya en el reloj. Se usa desde el hilo principal y desde el de SceneKit,
+// así que todo va con candado.
 import Foundation
+
+/// Lo que puedo hacer: el índice del paquete y qué movimientos están ya en el reloj.
+protocol Repertorio: AnyObject {
+    var indice: IndicePaquete { get }
+    func tiene(_ clip: String) -> Bool
+}
 
 final class Animador {
     struct Toma {
@@ -13,12 +24,20 @@ final class Animador {
         let bucle: Bool
         let delPC: Bool
     }
-    private(set) var toma: Toma?
+    /// Un punto de un movimiento: x en fotos (con decimales: el 3D va entre una y otra).
+    struct Punto {
+        let clip: String
+        let x: Double
+        let rev: Bool
+    }
+    private var toma: Toma?
     private var proximoGesto = Date().addingTimeInterval(20)
+    private var ultimoSaludo = Date.distantPast
+    private let candado = NSLock()
     /// Los movimientos que no se eligen por mi cuenta (dormir, levantarse, andar, correr, los reposos).
     private static let noSolos: Set<String> = ["kneeling-down", "fall-flat", "situp-to-idle", "walking", "walking-1", "running", "running-1", "idle", "ninja-idle", "reposo"]
 
-    func segundo(_ t: Toma, _ fecha: Date) -> Double {
+    private func segundo(_ t: Toma, _ fecha: Date) -> Double {
         let dt = fecha.timeIntervalSince(t.desde)
         return t.rev ? t.s0 - dt : t.s0 + dt * t.ritmo
     }
@@ -28,14 +47,15 @@ final class Animador {
     }
 
     /// Lo que me cuenta el PC (recibido: cuándo llegó la respuesta; el segundo se cuenta desde ahí).
-    func seguir(_ mov: EstadoLilac.Mov?, recibido: Date, fotos: Fotos, ahora: Date = Date()) {
-        let ind = fotos.indice
+    func seguir(_ mov: EstadoLilac.Mov?, recibido: Date, rep: Repertorio, ahora: Date = Date()) {
+        candado.lock(); defer { candado.unlock() }
+        let ind = rep.indice
         guard let m = mov else {
             // El PC no hace ningún movimiento (un busto, o está en otra cosa): sigo con el mío.
             if toma?.delPC == true, toma?.bucle == true { empezar(ind.reposo, bucle: true, delPC: false, ahora: ahora) }
             return
         }
-        guard let c = ind.clip(m.id), fotos.tiene(m.id) else {
+        guard let c = ind.clip(m.id), rep.tiene(m.id) else {
             // Algo que en el reloj no está (coger un archivo, señalar…, o aún no ha llegado): reposo.
             if toma == nil || toma?.delPC == true && toma?.clip != ind.reposo { empezar(ind.reposo, bucle: true, delPC: true, ahora: ahora) }
             return
@@ -51,26 +71,43 @@ final class Animador {
         empezar(m.id, s: s, rev: rev, ritmo: ritmo, bucle: m.bucle ?? c.bucle, delPC: true, ahora: ahora)
     }
 
-    /// Me tocas: saludo (si lo tengo).
-    func tocar(_ fotos: Fotos, ahora: Date = Date()) {
-        let g = ["standing-greeting", "happy-hand-gesture", "cheering"].first { fotos.tiene($0) }
-        if let g { empezar(g, bucle: false, delPC: false, ahora: ahora) }
+    private func saludar(_ rep: Repertorio, _ ahora: Date) -> Bool {
+        let g = ["standing-greeting", "happy-hand-gesture", "cheering"].first { rep.tiene($0) }
+        guard let g else { return false }
+        empezar(g, bucle: false, delPC: false, ahora: ahora)
+        ultimoSaludo = ahora
         proximoGesto = ahora.addingTimeInterval(Double.random(in: 25...45))
+        return true
     }
 
-    /// El movimiento y la foto para esa fecha. sigoAlPC: si el PC me ha contado hace poco lo que hago.
-    func cuadro(_ fecha: Date, fotos: Fotos, sigoAlPC: Bool) -> (clip: String, i: Int)? {
-        let ind = fotos.indice
+    /// Me tocas: saludo (si lo tengo).
+    func tocar(_ rep: Repertorio, ahora: Date = Date()) {
+        candado.lock(); defer { candado.unlock() }
+        _ = saludar(rep, ahora)
+    }
+
+    /// Giras la muñeca para verme: si estaba en reposo y hace rato que no te saludo, te saludo.
+    func alVolver(_ rep: Repertorio, ahora: Date = Date()) {
+        candado.lock(); defer { candado.unlock() }
+        guard ahora.timeIntervalSince(ultimoSaludo) > 15 * 60 else { return }
+        if let t = toma, !t.bucle, t.delPC { return }
+        _ = saludar(rep, ahora)
+    }
+
+    /// El movimiento y su punto para esa fecha. sigoAlPC: si el PC me ha contado hace poco lo que hago.
+    func posicion(_ fecha: Date, rep: Repertorio, sigoAlPC: Bool) -> Punto? {
+        candado.lock(); defer { candado.unlock() }
+        let ind = rep.indice
         let reposo = ind.reposo
-        if toma == nil || !fotos.tiene(toma!.clip) {
-            guard fotos.tiene(reposo) else { return nil }
+        if toma == nil || !rep.tiene(toma!.clip) {
+            guard rep.tiene(reposo) else { return nil }
             empezar(reposo, bucle: true, delPC: false, ahora: fecha)
         }
         guard var t = toma, let c = ind.clip(t.clip) else { return nil }
         var s = segundo(t, fecha)
         // Un gesto que ha terminado: al reposo (los que no salen, como dormirse, se quedan en su final).
         if !t.bucle && !c.bucle && (s > c.dur || s < 0) {
-            if (c.sale || t.rev || s < 0) && fotos.tiene(reposo) {
+            if (c.sale || t.rev || s < 0) && rep.tiene(reposo) {
                 empezar(reposo, bucle: true, delPC: false, ahora: fecha)
                 t = toma!
                 s = 0
@@ -79,7 +116,7 @@ final class Animador {
         // Por mi cuenta, en reposo: de vez en cuando un gesto de los que tengo.
         if !sigoAlPC, t.clip == reposo, fecha > proximoGesto {
             proximoGesto = fecha.addingTimeInterval(Double.random(in: 25...45))
-            let l = ind.clips.filter { !$0.bucle && !Animador.noSolos.contains($0.id) && fotos.tiene($0.id) }
+            let l = ind.clips.filter { !$0.bucle && !Animador.noSolos.contains($0.id) && rep.tiene($0.id) }
             if let g = l.randomElement() {
                 empezar(g.id, bucle: false, delPC: false, ahora: fecha)
                 t = toma!
@@ -87,14 +124,17 @@ final class Animador {
             }
         }
         guard let cc = ind.clip(t.clip) else { return nil }
-        let f = Int((s * Double(ind.fps)).rounded(.down))
         let n = max(1, cc.n)
+        let f = s * Double(ind.fps)
         if cc.idaVuelta, n > 1 {
-            let p = 2 * n - 2
-            let k = ((f % p) + p) % p
-            return (t.clip, k < n ? k : p - k)
+            let p = Double(2 * n - 2)
+            let k = f - (f / p).rounded(.down) * p
+            return Punto(clip: t.clip, x: k < Double(n - 1) ? k : p - k, rev: t.rev)
         }
-        if t.bucle || cc.bucle { return (t.clip, ((f % n) + n) % n) }
-        return (t.clip, max(0, min(n - 1, f)))
+        if t.bucle || cc.bucle {
+            let k = f - (f / Double(n)).rounded(.down) * Double(n)
+            return Punto(clip: t.clip, x: k, rev: t.rev)
+        }
+        return Punto(clip: t.clip, x: max(0, min(Double(n - 1), f)), rev: t.rev)
     }
 }

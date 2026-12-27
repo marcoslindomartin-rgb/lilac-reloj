@@ -2,6 +2,7 @@
 // y le hace de puente (el iPhone sí está en Tailscale): le pide a Lilac mi estado cuando el reloj lo pide,
 // baja el paquete de mi avatar y se lo pasa archivo a archivo, y le lleva a Lilac lo que el reloj mide.
 // Con la app abierta, el paquete del avatar que tengas puesto se pasa solo al reloj.
+import AVFoundation
 import SwiftUI
 import UIKit
 import WatchConnectivity
@@ -121,6 +122,35 @@ final class EnlaceTelefono: NSObject, ObservableObject, WCSessionDelegate {
         return todos
     }
 
+    /// El WAV de mi voz, en AAC mono a su misma frecuencia (unas diez veces menos).
+    static func aAAC(_ wav: Data) -> Data? {
+        let tmp = FileManager.default.temporaryDirectory
+        let entrada = tmp.appendingPathComponent("voz-\(UUID().uuidString).wav")
+        let salida = tmp.appendingPathComponent("voz-\(UUID().uuidString).m4a")
+        defer { try? FileManager.default.removeItem(at: entrada); try? FileManager.default.removeItem(at: salida) }
+        do {
+            try wav.write(to: entrada)
+            let f = try AVAudioFile(forReading: entrada)
+            let formato = f.processingFormat
+            guard let buf = AVAudioPCMBuffer(pcmFormat: formato, frameCapacity: AVAudioFrameCount(f.length)) else { return nil }
+            try f.read(into: buf)
+            let ajustes: [String: Any] = [
+                AVFormatIDKey: kAudioFormatMPEG4AAC,
+                AVSampleRateKey: formato.sampleRate,
+                AVNumberOfChannelsKey: formato.channelCount,
+                AVEncoderBitRateKey: 24_000,
+            ]
+            // (El archivo se cierra al soltarlo: dentro de su propio bloque.)
+            do {
+                let o = try AVAudioFile(forWriting: salida, settings: ajustes, commonFormat: formato.commonFormat, interleaved: formato.isInterleaved)
+                try o.write(from: buf)
+            }
+            return try Data(contentsOf: salida)
+        } catch {
+            return nil
+        }
+    }
+
     // MARK: WCSessionDelegate
     func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {}
     func sessionDidBecomeInactive(_ session: WCSession) {}
@@ -150,7 +180,7 @@ final class EnlaceTelefono: NSObject, ObservableObject, WCSessionDelegate {
         let d = dir
         switch m["pedir"] as? String {
         case "estado":
-            guard let u = Lilac.url(d) else { contestar?([:]); return }
+            guard let u = Lilac.url(d, "/m/estado", consulta: (m["oye"] as? Bool) == true ? "oye=1" : nil) else { contestar?([:]); return }
             URLSession.shared.dataTask(with: u) { datos, _, _ in contestar?(datos.map { ["json": $0] as [String: Any] } ?? [:]) }.resume()
         case "indice":
             guard let a = m["avatar"] as? String else { contestar?([:]); return }
@@ -165,6 +195,24 @@ final class EnlaceTelefono: NSObject, ObservableObject, WCSessionDelegate {
         case "informe":
             contestar?(["ok": true])
             if let j = m["json"] as? Data { Task { await Lilac.informar(d, j) } }
+        case "voz":
+            // Una frase mía para el reloj: en AAC, que cabe en la respuesta; si es muy larga, como archivo.
+            guard let id = m["id"] as? Int else { contestar?([:]); return }
+            Task {
+                guard let r = try? await Lilac.datos(d, Lilac.rutaVoz(id)), r.1 == 200, let aac = Self.aAAC(r.0) else { contestar?([:]); return }
+                if aac.count <= 60_000 { contestar?(["audio": aac]); return }
+                contestar?(["archivo": true])
+                let f = envios.appendingPathComponent("voz-\(id).m4a")
+                try? aac.write(to: f, options: .atomic)
+                WCSession.default.transferFile(f, metadata: ["voz": id])
+            }
+        case "texto":
+            // Lo que dictaste en el reloj, a Lilac.
+            guard let t = m["texto"] as? String else { contestar?([:]); return }
+            Task {
+                let res = await Lilac.dictar(d, t)
+                contestar?(res.flatMap { try? JSONEncoder().encode($0) }.map { ["json": $0] as [String: Any] } ?? [:])
+            }
         default:
             contestar?([:])
         }

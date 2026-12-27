@@ -37,9 +37,25 @@ struct EstadoLilac: Codable, Equatable {
         let dice: Dice?
         let paquete: Paquete?
     }
+    /// Una frase que he dicho (su audio, en /m/voz/<id>.wav): la lista de las últimas, solo para ti.
+    struct Voz: Codable, Equatable {
+        let id: Int
+        let tono: String?
+        let seguido: Bool?
+        let texto: String?
+    }
     let estado: Sesion?
     let avatar: String?
     let reloj: Reloj?
+    let voces: [Voz]?
+    /// Cuándo arrancó Lilac (si cambia, los números de las voces empiezan de nuevo).
+    let arranque: Double?
+}
+
+/// Lo que dictaste en el reloj, ya en el PC: lo que entendió y adónde fue (un chat, una orden…).
+struct Dictado: Codable, Equatable {
+    let texto: String
+    let a: String
 }
 
 enum Lilac {
@@ -65,29 +81,44 @@ enum Lilac {
         return ["thinking", "tool", "typing", "writing"].contains(m)
     }
 
-    static func url(_ base: String, _ ruta: String = "/m/estado") -> URL? {
+    static func url(_ base: String, _ ruta: String = "/m/estado", consulta: String? = nil) -> URL? {
         let t = base.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, var c = URLComponents(string: t.hasPrefix("http") ? t : "https://" + t) else { return nil }
         c.path = ruta
-        c.query = nil
+        c.query = consulta
         return c.url
     }
 
     /// Lo que hay en esa ruta de Lilac, con su código (200; 202 si el paquete se está haciendo).
-    static func datos(_ base: String, _ ruta: String, espera: TimeInterval = 8) async throws -> (Data, Int) {
-        guard let u = url(base, ruta) else { throw URLError(.badURL) }
+    static func datos(_ base: String, _ ruta: String, consulta: String? = nil, espera: TimeInterval = 8) async throws -> (Data, Int) {
+        guard let u = url(base, ruta, consulta: consulta) else { throw URLError(.badURL) }
         let r = URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: espera)
         let (d, resp) = try await URLSession.shared.data(for: r)
         return (d, (resp as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
-    static func pedir(_ base: String) async throws -> EstadoLilac {
-        let (d, codigo) = try await datos(base, "/m/estado", espera: 6)
+    /// oye: me estás viendo con mi voz puesta (así el PC calla si no lo usas, y no hablo dos veces).
+    static func pedir(_ base: String, oye: Bool = false) async throws -> EstadoLilac {
+        let (d, codigo) = try await datos(base, "/m/estado", consulta: oye ? "oye=1" : nil, espera: 6)
         guard codigo == 200 else { throw URLError(.badServerResponse) }
         return try JSONDecoder().decode(EstadoLilac.self, from: d)
     }
 
     static func rutaPaquete(_ avatar: String, _ archivo: String) -> String { "/m/reloj/\(avatar)/\(archivo)" }
+
+    static func rutaVoz(_ id: Int) -> String { "/m/voz/\(id).wav" }
+
+    /// Lo que has dictado, a Lilac (que lo lleva a tu chat como si lo hubieras dicho allí).
+    static func dictar(_ base: String, _ texto: String) async -> Dictado? {
+        guard let u = url(base, "/m/reloj/texto"), let cuerpo = try? JSONSerialization.data(withJSONObject: ["texto": texto]) else { return nil }
+        var r = URLRequest(url: u, timeoutInterval: 12)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.setValue("1", forHTTPHeaderField: "x-lilac-reloj")
+        r.httpBody = cuerpo
+        guard let res = try? await URLSession.shared.data(for: r), (res.1 as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return try? JSONDecoder().decode(Dictado.self, from: res.0)
+    }
 
     /// Lo que el reloj mide de sí mismo (fluidez, batería…), para que lo vea en el PC.
     static func informar(_ base: String, _ datos: Data) async {

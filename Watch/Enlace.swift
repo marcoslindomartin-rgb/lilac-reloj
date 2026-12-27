@@ -18,6 +18,10 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
     @Published var fotos: Fotos?
     @Published var trayendo: (avatar: String, hechos: Int, total: Int)?
     @Published var preparandoEnPC: Double?
+    /// Lo último que dictaste y cuándo (para decirte adónde fue).
+    @Published var dictado: (resultado: Dictado?, cuando: Date)?
+    /// Me estás viendo con mi voz puesta (lo pone la vista).
+    var oye = false
 
     private let almacen = Almacen.shared
     private var directoVa = false
@@ -26,6 +30,7 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
 
     override init() {
         super.init()
+        VozReloj.shared.enlace = self
         if WCSession.isSupported() {
             WCSession.default.delegate = self
             WCSession.default.activate()
@@ -48,7 +53,7 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
 
     @MainActor
     func actualizar() async {
-        if !direccion.isEmpty, let e = try? await Lilac.pedir(direccion) {
+        if !direccion.isEmpty, let e = try? await Lilac.pedir(direccion, oye: oye) {
             directoVa = true
             recibir(e, "directo")
             return
@@ -70,6 +75,7 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
         via = v
         ultima = Date()
         if let p = e.reloj?.paquete { comprobarPaquete(p) }
+        VozReloj.shared.nuevas(e)
     }
 
     /// ¿Me ha contado el PC hace poco lo que hace? (Si no, vivo por mi cuenta.)
@@ -79,7 +85,7 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     private func porTelefono() async -> EstadoLilac? {
-        guard let r = await mensaje(["pedir": "estado"]), let d = r["json"] as? Data else { return nil }
+        guard let r = await mensaje(["pedir": "estado", "oye": oye]), let d = r["json"] as? Data else { return nil }
         return try? JSONDecoder().decode(EstadoLilac.self, from: d)
     }
 
@@ -175,6 +181,28 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
         s.sendMessage(["pedir": "archivos", "avatar": avatar, "clave": clave, "archivos": archivos], replyHandler: nil, errorHandler: nil)
     }
 
+    // MARK: Mi voz y lo que me dictas
+
+    /// El audio de una frase mía: directo, o por el iPhone (que me la pasa en AAC).
+    func audioVoz(_ id: Int) async -> Data? {
+        if directoVa, let r = try? await Lilac.datos(direccion, Lilac.rutaVoz(id)), r.1 == 200 { return r.0 }
+        guard let r = await mensaje(["pedir": "voz", "id": id]) else { return nil }
+        return r["audio"] as? Data
+    }
+
+    /// Lo que has dictado, a Lilac: directo o por el iPhone. Luego te digo adónde fue.
+    @MainActor
+    func dictar(_ texto: String) async {
+        let t = texto.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        var res: Dictado?
+        if !direccion.isEmpty { res = await Lilac.dictar(direccion, t) }
+        if res == nil, let r = await mensaje(["pedir": "texto", "texto": t]), let d = r["json"] as? Data {
+            res = try? JSONDecoder().decode(Dictado.self, from: d)
+        }
+        dictado = (res, Date())
+    }
+
     // MARK: Lo que mido, al PC
 
     func informar(_ datos: [String: Any]) {
@@ -199,6 +227,11 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
 
     /// Un archivo del paquete que me pasa el iPhone. (Hay que moverlo antes de volver: luego se borra.)
     func session(_ session: WCSession, didReceive file: WCSessionFile) {
+        // (Una frase mía larga, que no cabía en un mensaje.)
+        if file.metadata?["voz"] != nil {
+            if let d = try? Data(contentsOf: file.fileURL) { Task { @MainActor in VozReloj.shared.reproducir(d) } }
+            return
+        }
         guard let m = file.metadata, let avatar = m["avatar"] as? String, let archivo = m["archivo"] as? String else { return }
         almacen.poner(avatar, archivo, desde: file.fileURL)
         Task { @MainActor [weak self] in

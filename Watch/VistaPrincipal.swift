@@ -5,6 +5,8 @@
 //   dirección). La corona me acerca o me aleja. Tocarme: saludo. Mantener pulsado: ajustes.
 //   Con la muñeca bajada la pantalla se queda negra (apagada) o, si lo eliges, solo con la hora tenue; al
 //   girarla para verme, vuelvo (y si hace rato que no te veía, te saludo).
+//   El micro de abajo a la derecha: me dictas y lo llevo a tu chat como si me lo hubieras dicho en el PC. Lo
+//   que digo allí suena aquí con mi voz mientras me ves (Voz.swift).
 import SceneKit
 import SwiftUI
 import UIKit
@@ -51,6 +53,21 @@ struct VistaPrincipal: View {
                 .allowsHitTesting(false)
             }
         }
+        .overlay(alignment: .bottomTrailing) {
+            if !atenuada {
+                TextFieldLink(prompt: Text("Dime…")) {
+                    Image(systemName: "mic.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 34, height: 34)
+                        .background(Circle().fill(Color(red: 0.45, green: 0.32, blue: 0.85)))
+                } onSubmit: { t in
+                    Task { await enlace.dictar(t) }
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, 2)
+            }
+        }
         .contentShape(Rectangle())
         .onTapGesture { if let r = rep { animador.tocar(r) } }
         .onLongPressGesture { ajustes = true }
@@ -60,8 +77,11 @@ struct VistaPrincipal: View {
         .focusEffectDisabled()
         .onChange(of: zoom) { _, z in figura?.ponerZoom(Float(z)) }
         .sheet(isPresented: $ajustes) { VistaAjustesReloj(tris: figura?.tris).environmentObject(enlace) }
-        .onChange(of: fase) { _, nueva in if nueva == .active { alVolver() } }
-        .onChange(of: atenuada) { antes, ahora in if antes && !ahora { alVolver() } }
+        .onChange(of: fase) { _, nueva in if nueva == .active { alVolver() } else { VozReloj.shared.callar() } }
+        .onChange(of: atenuada) { antes, ahora in
+            if antes && !ahora { alVolver() }
+            if ahora { VozReloj.shared.callar() }
+        }
         .task(id: claveFigura) { cargarFigura() }
         .onAppear {
             // (Pruebas en el simulador, sin dedo: «giroPrueba» en grados.)
@@ -71,6 +91,8 @@ struct VistaPrincipal: View {
         .task(id: atenuada) {
             // Cada segundo mientras me ves (para ir a la vez que el PC); con la muñeca bajada, cada minuto.
             while !Task.isCancelled {
+                // (Con mi voz puesta y viéndome: el PC lo sabe, y calla si no lo estás usando.)
+                enlace.oye = !atenuada && fase == .active && VozReloj.shared.activa
                 await enlace.actualizar()
                 if let f = enlace.fotos {
                     if avatarAnimado != f.avatar { avatarAnimado = f.avatar; animador = Animador() }
@@ -219,9 +241,17 @@ struct VistaPrincipal: View {
         }
     }
 
-    /// Debajo: lo que digo (mientras lo digo) o lo que hago.
+    /// Debajo: adónde fue lo que me dictaste (unos segundos), lo que digo (mientras lo digo) o lo que hago.
     @ViewBuilder private var pie: some View {
-        if let d = enlace.estado?.reloj?.dice?.texto, !d.isEmpty {
+        if let dc = enlace.dictado, Date().timeIntervalSince(dc.cuando) < 6 {
+            Text(dc.resultado.map { "Enviado a \($0.a)" } ?? "No he podido enviarlo")
+                .font(.footnote)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Color(red: 0.25, green: 0.17, blue: 0.5).opacity(0.85), in: Capsule())
+        } else if let d = enlace.estado?.reloj?.dice?.texto, !d.isEmpty {
             Text(d)
                 .font(.footnote)
                 .lineLimit(3)
@@ -260,6 +290,7 @@ struct VistaAjustesReloj: View {
     @AppStorage("modoVista") private var modo = "fotos"
     @AppStorage("munecaBajada") private var bajada = "apagada"
     @AppStorage("voltearUV") private var voltearUV = false
+    @AppStorage(VozReloj.clave) private var voz = true
     @State private var texto = ""
 
     var body: some View {
@@ -272,6 +303,11 @@ struct VistaAjustesReloj: View {
                 if modo == "3d", tris == nil {
                     Text("El 3D de este avatar aún no ha llegado: mientras, me ves en fotos.").font(.footnote)
                 }
+            }
+            Section("Mi voz") {
+                Toggle("Hablarte por el altavoz", isOn: $voz)
+                    .onChange(of: voz) { _, v in if !v { VozReloj.shared.callar() } }
+                Text("Suena mientras me ves. Para hablarme, el micro de abajo a la derecha.").font(.footnote)
             }
             Section("Con la muñeca bajada") {
                 Picker("Pantalla", selection: $bajada) {

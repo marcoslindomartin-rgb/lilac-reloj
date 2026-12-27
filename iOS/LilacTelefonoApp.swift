@@ -85,6 +85,17 @@ final class EnlaceTelefono: NSObject, ObservableObject, WCSessionDelegate {
         if await pasar(p.avatar, clave: clave, ind.archivosEnOrden.map { $0.nombre }) { UserDefaults.standard.set(true, forKey: k) }
     }
 
+    /// (Que no se pase dos veces el mismo archivo a la vez; fuera de lo asíncrono, como pide Swift.)
+    private func reservar(_ k: String) -> Bool {
+        candado.lock(); defer { candado.unlock() }
+        return enCurso.insert(k).inserted
+    }
+
+    private func liberar(_ k: String) {
+        candado.lock(); defer { candado.unlock() }
+        enCurso.remove(k)
+    }
+
     /// Baja esos archivos de Lilac y se los pasa al reloj, en orden.
     @discardableResult
     private func pasar(_ avatar: String, clave: String, _ archivos: [String]) async -> Bool {
@@ -93,14 +104,11 @@ final class EnlaceTelefono: NSObject, ObservableObject, WCSessionDelegate {
         defer { Task { @MainActor in UIApplication.shared.endBackgroundTask(app) } }
         for a in archivos {
             let k = "\(avatar)/\(a)"
-            candado.lock()
-            let nuevo = enCurso.insert(k).inserted
-            candado.unlock()
-            guard nuevo else { continue }
+            guard reservar(k) else { continue }
             guard let u = Lilac.url(dir, Lilac.rutaPaquete(avatar, a)),
                   let r = try? await URLSession.shared.download(from: u),
                   (r.1 as? HTTPURLResponse)?.statusCode == 200 else {
-                candado.lock(); enCurso.remove(k); candado.unlock()
+                liberar(k)
                 todos = false
                 continue
             }

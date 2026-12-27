@@ -206,7 +206,9 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
         let an = animador, pc = sigoAlPC
         candado.unlock()
         orbita.simdOrientation = g
-        camara.simdPosition = simd_float3(0, 0, distancia / z)
+        // (La cámara, algo más arriba que mi centro y mirando al frente: así quedo debajo de la hora y la fecha,
+        // como en las fotos, y al girarme sigo en el mismo sitio de la pantalla.)
+        camara.simdPosition = simd_float3(0, 0.18 * alto / z, distancia / z)
         if huesos.isEmpty {
             // Un busto: respira y mira un poco a los lados.
             let t = Float(time)
@@ -277,8 +279,8 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
         cam.zNear = 0.01
         cam.zFar = 100
         camara.camera = cam
-        // (Me ves entera con algo de aire: como en las fotos, 1,3 veces mi altura.)
-        distancia = (alto * 0.65) / tan(Float(12) * .pi / 180)
+        // (Me ves entera con aire: 1,6 veces mi altura, para que quepan encima la hora y la fecha.)
+        distancia = (alto * 0.8) / tan(Float(12) * .pi / 180)
         orbita.simdPosition = centro
         orbita.addChildNode(camara)
         escena.rootNode.addChildNode(orbita)

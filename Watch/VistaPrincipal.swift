@@ -38,14 +38,16 @@ struct VistaPrincipal: View {
             if atenuada {
                 if bajada == "hora" { horaTenue }
             } else {
-                contenido
-                    .allowsHitTesting(false)
+                // Arriba, la hora y la fecha en su franja; debajo, yo (sin pasar por detrás de la hora) y, sobre
+                // mis pies, lo que hago o lo que digo.
                 VStack(spacing: 0) {
                     cabecera
-                    Spacer()
-                    pie
+                    ZStack(alignment: .bottom) {
+                        contenido
+                        pie.padding(.bottom, 2)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .padding(.vertical, 2)
                 .allowsHitTesting(false)
             }
         }
@@ -112,8 +114,7 @@ struct VistaPrincipal: View {
         Image(uiImage: img)
             .resizable()
             .scaledToFit()
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-            .padding(.bottom, 14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             .ignoresSafeArea(edges: .bottom)
     }
 
@@ -185,17 +186,22 @@ struct VistaPrincipal: View {
     // MARK: La hora y lo de debajo
 
     private var cabecera: some View {
+        // (Compacta: la hora grande y, a su lado, el día y la fecha.)
         TimelineView(.everyMinute) { ctx in
-            VStack(spacing: -3) {
+            HStack(alignment: .center, spacing: 6) {
                 Text(ctx.date, format: .dateTime.hour().minute())
-                    .font(.system(size: 40, weight: .semibold, design: .rounded))
+                    .font(.system(size: 34, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(VistaPrincipal.lila)
-                Text(ctx.date, format: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
-                    .font(.system(size: 13, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.75))
+                VStack(alignment: .leading, spacing: -1) {
+                    Text(ctx.date, format: .dateTime.weekday(.wide))
+                    Text(ctx.date, format: .dateTime.day().month(.abbreviated))
+                }
+                .font(.system(size: 12, weight: .medium, design: .rounded))
+                .foregroundStyle(.white.opacity(0.75))
             }
-            .shadow(color: .black, radius: 3)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
         }
     }
 

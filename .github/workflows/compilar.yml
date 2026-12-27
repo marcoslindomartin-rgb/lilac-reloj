@@ -93,7 +93,7 @@ jobs:
           xcrun simctl spawn "$U" defaults write "$ID" modoVista fotos
           xcrun simctl spawn "$U" defaults write "$ID" giroPrueba -float 90
           xcrun simctl launch "$U" "$ID"
-          sleep 2; foto fotos-giro90
+          sleep 1; foto fotos-giro90
           for t in 6 10 14 24; do sleep 3; foto "fotos-$t"; done
           xcrun simctl terminate "$U" "$ID" || true
           # 2. En 3D, de frente y moviéndose.

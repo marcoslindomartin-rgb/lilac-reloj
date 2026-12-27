@@ -40,16 +40,15 @@ struct VistaPrincipal: View {
             if atenuada {
                 if bajada == "hora" { horaTenue }
             } else {
-                // Arriba, la hora y la fecha en su franja; debajo, yo (sin pasar por detrás de la hora) y, sobre
-                // mis pies, lo que hago o lo que digo.
+                // Yo, en toda la pantalla; encima, transparentes, la hora y la fecha («la hora no debe
+                // impedir que se vea por detrás el avatar») y, sobre mis pies, lo que hago o lo que digo.
+                contenido
+                    .allowsHitTesting(false)
                 VStack(spacing: 0) {
                     cabecera
-                    ZStack(alignment: .bottom) {
-                        contenido
-                        // (A los dos lados, sitio para el micro: lo de abajo no pasa por debajo de él.)
-                        pie.padding(.horizontal, 34).padding(.bottom, 2)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Spacer()
+                    // (A los dos lados, sitio para el micro: lo de abajo no pasa por debajo de él.)
+                    pie.padding(.horizontal, 34).padding(.bottom, 2)
                 }
                 .allowsHitTesting(false)
             }
@@ -125,7 +124,7 @@ struct VistaPrincipal: View {
                     }
                 }
             }
-            .scaleEffect(zoom, anchor: UnitPoint(x: 0.5, y: 0.62))
+            .scaleEffect(zoom, anchor: UnitPoint(x: 0.5, y: 0.55))
         } else {
             Orbe(texto: textoEspera, progreso: progresoEspera)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -138,7 +137,7 @@ struct VistaPrincipal: View {
             .resizable()
             .scaledToFit()
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-            .ignoresSafeArea(edges: .bottom)
+            .ignoresSafeArea()
     }
 
     private func cuadro(_ fecha: Date, _ f: Fotos) -> UIImage? {
@@ -209,7 +208,8 @@ struct VistaPrincipal: View {
     // MARK: La hora y lo de debajo
 
     private var cabecera: some View {
-        // (Compacta: la hora grande y, a su lado, el día y la fecha.)
+        // (Compacta: la hora grande y, a su lado, el día y la fecha; algo transparente y con sombra, para leerse
+        // encima de mí sin taparme.)
         TimelineView(.everyMinute) { ctx in
             HStack(alignment: .center, spacing: 6) {
                 Text(ctx.date, format: .dateTime.hour().minute())
@@ -225,6 +225,9 @@ struct VistaPrincipal: View {
             }
             .lineLimit(1)
             .minimumScaleFactor(0.7)
+            .shadow(color: .black, radius: 3)
+            .shadow(color: .black.opacity(0.8), radius: 1)
+            .opacity(0.88)
         }
     }
 

@@ -113,13 +113,15 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
         }
         let elemento = SCNGeometryElement(data: idx, primitiveType: .triangles, primitiveCount: info.tris, bytesPerIndex: info.idx == 16 ? 2 : 4)
         let geo = SCNGeometry(sources: fuentes, elements: [elemento])
+        // (La luz de Lilac en el PC, «Luz real»: difusa con un brillo suave, no metálica. La textura ya trae los
+        // colores de la ficha.)
         let m = SCNMaterial()
-        m.lightingModel = .physicallyBased
+        m.lightingModel = .blinn
         if let c = trozo("color").flatMap(Figura3D.imagen) { m.diffuse.contents = c } else { m.diffuse.contents = UIColor(red: 0.7, green: 0.6, blue: 0.95, alpha: 1) }
         if let r = trozo("relieve").flatMap(Figura3D.imagen) { m.normal.contents = r }
         m.diffuse.mipFilter = .linear
-        m.metalness.contents = NSNumber(value: 0.25)
-        m.roughness.contents = NSNumber(value: 0.55)
+        m.specular.contents = UIColor(white: 0.25, alpha: 1)
+        m.shininess = 40
         m.isDoubleSided = true
         geo.materials = [m]
         let malla = SCNNode(geometry: geo)
@@ -284,29 +286,29 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
         orbita.simdPosition = centro
         orbita.addChildNode(camara)
         escena.rootNode.addChildNode(orbita)
-        // Las luces van con la cámara: una principal arriba a la izquierda, un relleno lila y un contraluz.
-        func luz(_ tipo: SCNLight.LightType, _ intensidad: CGFloat, _ color: UIColor, _ x: Float, _ y: Float) {
-            let l = SCNLight()
-            l.type = tipo
-            l.intensity = intensidad
-            l.color = color
+        // Las luces van con la cámara, como en Lilac en el PC («Luz real»): la principal, cálida, arriba a la
+        // izquierda y por delante; un relleno frío a la derecha; y el ambiente de alrededor. (Mismas direcciones y
+        // fuerzas que su sombreado: Lk, Lf y «around».)
+        func luz(_ intensidad: CGFloat, _ color: UIColor, hacia l: simd_float3) {
+            let li = SCNLight()
+            li.type = .directional
+            li.intensity = intensidad
+            li.color = color
             let n = SCNNode()
-            n.light = l
-            n.simdOrientation = simd_quatf(angle: y, axis: simd_float3(0, 1, 0)) * simd_quatf(angle: x, axis: simd_float3(1, 0, 0))
+            n.light = li
+            // (Una luz direccional alumbra por su -Z: su +Z mira hacia la luz.)
+            n.simdOrientation = simd_quatf(from: simd_float3(0, 0, 1), to: simd_normalize(l))
             orbita.addChildNode(n)
         }
-        luz(.directional, 1300, UIColor(red: 1, green: 0.97, blue: 0.92, alpha: 1), -0.6, -0.5)
-        luz(.directional, 450, UIColor(red: 0.75, green: 0.62, blue: 1, alpha: 1), -0.1, 0.9)
-        luz(.directional, 900, UIColor(red: 0.6, green: 0.85, blue: 1, alpha: 1), -0.3, .pi)
+        luz(850, UIColor(red: 1, green: 0.97, blue: 0.92, alpha: 1), hacia: simd_float3(-0.45, 0.7, 0.55))
+        luz(220, UIColor(red: 0.75, green: 0.82, blue: 1, alpha: 1), hacia: simd_float3(0.7, 0.1, 0.5))
         let amb = SCNLight()
         amb.type = .ambient
-        amb.intensity = 260
-        amb.color = UIColor(red: 0.85, green: 0.8, blue: 1, alpha: 1)
+        amb.intensity = 1000
+        amb.color = UIColor(red: 0.331, green: 0.339, blue: 0.367, alpha: 1)
         let na = SCNNode()
         na.light = amb
         escena.rootNode.addChildNode(na)
-        escena.lightingEnvironment.contents = Figura3D.degradado(arriba: (0.55, 0.5, 0.75), abajo: (0.05, 0.04, 0.1))
-        escena.lightingEnvironment.intensity = 0.9
         escena.background.contents = UIColor.black
     }
 
@@ -346,14 +348,6 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
         guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         dibuja(ctx)
         return ctx.makeImage()
-    }
-
-    static func degradado(arriba: (CGFloat, CGFloat, CGFloat), abajo: (CGFloat, CGFloat, CGFloat)) -> CGImage? {
-        lienzo(64, 32) { ctx in
-            let cs = CGColorSpaceCreateDeviceRGB()
-            guard let g = CGGradient(colorsSpace: cs, colors: [CGColor(red: arriba.0, green: arriba.1, blue: arriba.2, alpha: 1), CGColor(red: abajo.0, green: abajo.1, blue: abajo.2, alpha: 1)] as CFArray, locations: [0, 1]) else { return }
-            ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: 32), end: CGPoint(x: 0, y: 0), options: [])
-        }
     }
 
     static func anillo() -> CGImage? {

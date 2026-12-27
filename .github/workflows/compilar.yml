@@ -2,15 +2,21 @@
 # artefacto, firmado sin certificado (solo con sus permisos): lo firma de verdad e instala después, en
 # Windows, WatchBridge con un Apple ID gratuito.
 # Además, en el simulador del reloj: la app con un paquete de prueba dibujado, y unas capturas.
+# (Todo en un solo trabajo: los Mac de GitHub escasean a veces y así basta con uno por compilación. Si llega
+# otra subida mientras tanto, la anterior se cancela.)
 name: Compilar
 on:
   push:
   workflow_dispatch:
+concurrency:
+  group: compilar
+  cancel-in-progress: true
 jobs:
   ipa:
     runs-on: macos-26
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Generar el proyecto (XcodeGen)
         run: |
           brew install xcodegen
@@ -43,25 +49,18 @@ jobs:
           cp -R "$IOS" out/Payload/
           (cd out && zip -qry ../LilacReloj.ipa Payload)
           ls -la LilacReloj.ipa
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: LilacReloj-ipa
           path: LilacReloj.ipa
           if-no-files-found: error
-
-  simulador:
-    runs-on: macos-26
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-      - name: Generar el proyecto (XcodeGen)
-        run: |
-          brew install xcodegen
-          xcodegen generate
+      # ---- La prueba en el simulador (si falla, el .ipa ya está guardado).
       - name: Compilar para el simulador
+        continue-on-error: true
         run: xcodebuild -project LilacReloj.xcodeproj -target LilacRelojWatch -configuration Debug -sdk watchsimulator ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
       - name: Un reloj del simulador (si no hay, se baja watchOS)
         id: reloj
+        continue-on-error: true
         run: |
           set -e
           xcrun simctl list runtimes
@@ -75,6 +74,7 @@ jobs:
           xcrun simctl boot "$U"
           xcrun simctl bootstatus "$U" -b
       - name: La app con el paquete de prueba, y capturas
+        continue-on-error: true
         run: |
           set -e
           U=${{ steps.reloj.outputs.udid }}
@@ -110,7 +110,7 @@ jobs:
           xcrun simctl spawn "$U" log show --last 4m --style compact --predicate 'process == "LilacRelojWatch"' > capturas/registro.txt 2>&1 || true
           tail -40 capturas/registro.txt || true
           ls -la capturas
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: capturas-simulador

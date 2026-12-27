@@ -1,0 +1,10 @@
+build/
+out/
+*.ipa
+*.xcodeproj/
+iOS/Info.plist
+Watch/Info.plist
+Complicacion/Info.plist
+.DS_Store
+*.entitlements
+__pycache__/

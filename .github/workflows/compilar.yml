@@ -1,0 +1,101 @@
+# Compila Lilac para el reloj en un Mac de GitHub (gratis en repositorios públicos) y deja un .ipa como
+# artefacto, firmado sin certificado (solo con sus permisos): lo firma de verdad e instala después, en
+# Windows, WatchBridge con un Apple ID gratuito.
+# Además, en el simulador del reloj: la app con un paquete de prueba dibujado, y unas capturas.
+name: Compilar
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  ipa:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generar el proyecto (XcodeGen)
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Versiones
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i -E "watchos|iphoneos" || true
+      - name: Compilar la app del reloj (con su complicación)
+        run: xcodebuild -project LilacReloj.xcodeproj -target LilacRelojWatch -configuration Release -sdk watchos ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
+      - name: Compilar la app del iPhone
+        run: xcodebuild -project LilacReloj.xcodeproj -target LilacReloj -configuration Release -sdk iphoneos ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
+      - name: Empaquetar el .ipa (el reloj dentro del iPhone, en Watch/)
+        run: |
+          set -e
+          IOS=build/Release-iphoneos/LilacReloj.app
+          W=build/Release-watchos/LilacRelojWatch.app
+          echo "--- reloj"; ls "$W"; ls "$W/PlugIns" || true
+          echo "--- arquitecturas (el Ultra 1 necesita arm64_32)"
+          lipo -info "$W/LilacRelojWatch"
+          for x in "$W"/PlugIns/*.appex; do lipo -info "$x/$(basename "$x" .appex)"; done
+          echo "--- firma sin certificado, con el grupo de apps (la complicación lee de ahí las caras)"
+          codesign --force --sign - --entitlements Complicacion/LilacRelojComplicacion.entitlements "$W/PlugIns/LilacRelojComplicacion.appex"
+          codesign --force --sign - --entitlements Watch/LilacRelojWatch.entitlements "$W"
+          mkdir -p "$IOS/Watch"
+          cp -R "$W" "$IOS/Watch/"
+          codesign --force --sign - "$IOS"
+          codesign -d --entitlements - "$IOS/Watch/LilacRelojWatch.app" || true
+          rm -rf out && mkdir -p out/Payload
+          cp -R "$IOS" out/Payload/
+          (cd out && zip -qry ../LilacReloj.ipa Payload)
+          ls -la LilacReloj.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LilacReloj-ipa
+          path: LilacReloj.ipa
+          if-no-files-found: error
+
+  simulador:
+    runs-on: macos-26
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generar el proyecto (XcodeGen)
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Compilar para el simulador
+        run: xcodebuild -project LilacReloj.xcodeproj -target LilacRelojWatch -configuration Debug -sdk watchsimulator ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
+      - name: Un reloj del simulador (si no hay, se baja watchOS)
+        id: reloj
+        run: |
+          set -e
+          xcrun simctl list runtimes
+          if ! xcrun simctl list runtimes | grep -q watchOS; then xcodebuild -downloadPlatform watchOS; fi
+          RT=$(xcrun simctl list runtimes | grep watchOS | tail -1 | sed -E 's/.* - ([^ ]+)$/\1/')
+          DT=$(xcrun simctl list devicetypes | grep -i "Ultra" | tail -1 | sed -E 's/.*\((com[^)]+)\).*/\1/')
+          [ -z "$DT" ] && DT=$(xcrun simctl list devicetypes | grep -i "Apple Watch" | tail -1 | sed -E 's/.*\((com[^)]+)\).*/\1/')
+          echo "runtime $RT, tipo $DT"
+          U=$(xcrun simctl create "Prueba Lilac" "$DT" "$RT")
+          echo "udid=$U" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$U"
+          xcrun simctl bootstatus "$U" -b
+      - name: La app con el paquete de prueba, y capturas
+        run: |
+          set -e
+          U=${{ steps.reloj.outputs.udid }}
+          pip3 install --break-system-packages pillow >/dev/null 2>&1 || pip3 install pillow
+          python3 herramientas/paquete-demo.py demo
+          APP=build/Debug-watchsimulator/LilacRelojWatch.app
+          ID=com.lilac.reloj.watchkitapp
+          xcrun simctl install "$U" "$APP"
+          C=$(xcrun simctl get_app_container "$U" "$ID" data)
+          mkdir -p "$C/Library/Application Support/paquetes/demo"
+          cp demo/* "$C/Library/Application Support/paquetes/demo/"
+          xcrun simctl spawn "$U" defaults write "$ID" avatarVisto demo
+          mkdir -p capturas
+          xcrun simctl launch "$U" "$ID"
+          for t in 4 5 6 12 24 26; do sleep 2; xcrun simctl io "$U" screenshot "capturas/a-$t.png" || true; done
+          xcrun simctl spawn "$U" log show --last 2m --style compact --predicate 'process == "LilacRelojWatch"' > capturas/registro.txt 2>&1 || true
+          tail -40 capturas/registro.txt || true
+          ls -la capturas
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas-simulador
+          path: capturas
+          if-no-files-found: ignore

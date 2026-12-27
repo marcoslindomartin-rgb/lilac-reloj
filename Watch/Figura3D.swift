@@ -82,6 +82,12 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
     private var soltado = Date.distantPast
     weak var animador: Animador?
     var sigoAlPC = false
+    // El parpadeo: su textura con los ojos cerrados (la pinta Lilac con sus párpados), un instante cada pocos segundos.
+    private var geometria: SCNGeometry?
+    private var materialAbierto: SCNMaterial?
+    private var materialCerrado: SCNMaterial?
+    private var proximoParpadeo = Date().addingTimeInterval(2.5)
+    private var parpadeoHasta: Date?
 
     init?(avatar: String, indice: IndicePaquete) {
         guard let f = indice.figura else { return nil }
@@ -126,6 +132,12 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
         m.shininess = 40
         m.isDoubleSided = true
         geo.materials = [m]
+        geometria = geo
+        materialAbierto = m
+        if let c = trozo("cerrados").flatMap(Figura3D.imagen), let mc = m.copy() as? SCNMaterial {
+            mc.diffuse.contents = c
+            materialCerrado = mc
+        }
         let malla = SCNNode(geometry: geo)
         figura.addChildNode(malla)
 
@@ -214,6 +226,7 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
         // (La cámara, un poco por debajo de mi centro y mirando al frente: en toda la pantalla, con la hora encima,
         // y al girarme sigo en el mismo sitio.)
         camara.simdPosition = simd_float3(0, -0.03 * alto / z, distancia / z)
+        parpadear(ahora)
         if huesos.isEmpty {
             // Un busto: respira y mira un poco a los lados.
             let t = Float(time)
@@ -223,6 +236,20 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
             colocar(lrh, p.x, bucle: indice.clip(p.clip)?.bucle ?? false)
         }
         Medidor.shared.cuadro()
+    }
+
+    /// Ojos cerrados unos 120 ms cada 2,5–6 s (y a veces dos seguidos), como en el PC.
+    private func parpadear(_ ahora: Date) {
+        guard let geo = geometria, let abierto = materialAbierto, let cerrado = materialCerrado else { return }
+        if let hasta = parpadeoHasta {
+            guard ahora >= hasta else { return }
+            geo.materials = [abierto]
+            parpadeoHasta = nil
+            proximoParpadeo = ahora.addingTimeInterval(Double.random(in: 0...1) < 0.15 ? 0.25 : Double.random(in: 2.5...6))
+        } else if ahora >= proximoParpadeo {
+            geo.materials = [cerrado]
+            parpadeoHasta = ahora.addingTimeInterval(0.12)
+        }
     }
 
     /// Cada hueso, entre la foto de antes y la de después.

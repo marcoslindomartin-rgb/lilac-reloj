@@ -92,10 +92,16 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
     private func mensaje(_ m: [String: Any]) async -> [String: Any]? {
         let s = WCSession.default
         guard s.activationState == .activated, s.isReachable else { return nil }
+        // (28/12/2026) Una sola respuesta: con el iPhone yéndose y viniendo, WatchConnectivity puede dar la contestación
+        // y además un error; reanudar dos veces la espera cierra la app de golpe. La segunda se descarta.
         return await withCheckedContinuation { (cont: CheckedContinuation<[String: Any]?, Never>) in
-            s.sendMessage(m, replyHandler: { cont.resume(returning: $0) }, errorHandler: { _ in cont.resume(returning: nil) })
+            let una = UnaVez()
+            s.sendMessage(m, replyHandler: { r in if una.primera() { cont.resume(returning: r) } }, errorHandler: { _ in if una.primera() { cont.resume(returning: nil) } })
         }
     }
+
+    /// ¿Ni el PC ni el iPhone contestan ahora? (La vista pregunta entonces más despacio.)
+    var sinNadie: Bool { estado == nil && via.isEmpty }
 
     // MARK: El paquete
 
@@ -248,5 +254,17 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
             self.trayendo = faltan == 0 ? nil : (avatar, total - faltan, total)
             self.mostrar(avatar, ind)
         }
+    }
+}
+
+/// Que algo pase una sola vez, venga de donde venga (hilos de WatchConnectivity).
+final class UnaVez: @unchecked Sendable {
+    private let candado = NSLock()
+    private var hecho = false
+    func primera() -> Bool {
+        candado.lock(); defer { candado.unlock() }
+        if hecho { return false }
+        hecho = true
+        return true
     }
 }

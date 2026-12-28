@@ -107,10 +107,14 @@ struct VistaPrincipal: View {
         .onChange(of: zoom) { _, z in figura?.ponerZoom(Float(z)) }
         .sheet(isPresented: $ajustes) { VistaAjustesReloj(tris: figura?.tris).environmentObject(enlace) }
         .sheet(isPresented: $resumen) { VistaResumen().environmentObject(enlace) }
-        .onChange(of: fase) { _, nueva in if nueva == .active { alVolver() } else { VozReloj.shared.callar(); Muneca.shared.apagar() } }
+        // (Al bajar la muñeca sigo hablando hasta acabar; si me tapas con la mano, me callo. Fuera de la app, me callo.)
+        .onChange(of: fase) { _, nueva in if nueva == .active { alVolver() } else if nueva == .background { VozReloj.shared.callar(); Muneca.shared.apagar() } }
         .onChange(of: atenuada) { antes, ahora in
             if antes && !ahora { alVolver() }
-            if ahora { VozReloj.shared.callar(); Muneca.shared.apagar() }
+            if ahora {
+                if Muneca.shared.tapada() { VozReloj.shared.callar() }
+                Muneca.shared.apagar()
+            }
         }
         .onAppear { Muneca.shared.encender() }
         .task(id: claveFigura) { cargarFigura() }
@@ -130,7 +134,8 @@ struct VistaPrincipal: View {
                         Medidor.shared.quizaInformar(enlace, avatar: v.avatar, fpsPaquete: 30, modo: "3d", tris: f.tris)
                     }
                 }
-                try? await Task.sleep(nanoseconds: UInt64((atenuada ? 60 : 1) * 1_000_000_000))
+                // (Sin el PC ni el iPhone, cada 5 s: no se amontonan los intentos ni se gasta batería en balde.)
+                try? await Task.sleep(nanoseconds: UInt64((atenuada ? 60 : enlace.sinNadie ? 5 : 1) * 1_000_000_000))
             }
         }
     }

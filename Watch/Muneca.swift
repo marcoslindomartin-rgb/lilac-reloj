@@ -28,6 +28,15 @@ final class Muneca {
 
     func apagar() { movimiento.stopDeviceMotionUpdates() }
 
+    /// ¿Me has tapado con la mano? (28/12/2026, Marcos: «que no se calle si giro la muñeca, solo si lo tapo con la
+    /// mano, como si silenciase una llamada».) watchOS no lo distingue: en los dos casos apaga la pantalla. Lo dice la
+    /// postura al apagarse: con la pantalla aún hacia arriba o hacia ti (gravedad hacia dentro de la pantalla), tapada;
+    /// con la muñeca bajada, la pantalla queda de lado.
+    func tapada() -> Bool {
+        candado.lock(); defer { candado.unlock() }
+        return movimiento.isDeviceMotionActive && ahora.z < -0.5
+    }
+
     /// Cuánto he de girar para seguir mirándote: (giro a los lados, cabeceo), en radianes, con tope.
     func mirada() -> (yaw: Float, pitch: Float) {
         candado.lock(); let d = ahora - media; candado.unlock()

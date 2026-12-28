@@ -58,6 +58,7 @@ struct VistaPrincipal: View {
                     // un estado nuevo.)
                     TimelineView(.periodic(from: .now, by: 0.5)) { _ in pie }.padding(.horizontal, 34).padding(.bottom, 2)
                 }
+                .opacity(hilos ? 0 : 1)
                 .allowsHitTesting(false)
                 // Arriba, pequeño (Marcos 28/12): el día y la fecha a la izquierda, a la altura de la hora de watchOS, y
                 // la batería debajo de esa hora.
@@ -85,7 +86,7 @@ struct VistaPrincipal: View {
             }
         }
         .overlay(alignment: .bottomLeading) {
-            if !atenuada {
+            if !atenuada, !hilos {
                 // Los hilos (y el resumen del día): me hago pequeña arriba y debajo, los chats. Con cuántas preguntas esperan.
                 Button { withAnimation(.easeInOut(duration: 0.3)) { hilos = true } } label: {
                     Image(systemName: "list.bullet")
@@ -103,7 +104,7 @@ struct VistaPrincipal: View {
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            if !atenuada {
+            if !atenuada, !hilos {
                 TextFieldLink(prompt: Text("Dime…")) {
                     Image(systemName: "mic.fill")
                         .font(.system(size: 15, weight: .semibold))

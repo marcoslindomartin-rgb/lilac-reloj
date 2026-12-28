@@ -403,9 +403,9 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
         // (La cámara, un poco por debajo de mi centro y mirando al frente: en toda la pantalla, con la hora encima,
         // y al girarme sigo en el mismo sitio.)
         encoge += ((peq ? 1 : 0) - encoge) * 0.12
-        let dz = distancia / z * (1 + 0.9 * encoge)
+        let dz = distancia / z * (1 + 1.3 * encoge)
         // (Subir: la mitad de lo que se ve a esa distancia, en lo alto: tan(12°) = alto·aire / distancia.)
-        let sube = encoge * 0.5 * dz * (alto * aire / max(distancia, 0.001))
+        let sube = encoge * 0.6 * dz * (alto * aire / max(distancia, 0.001))
         camara.simdPosition = simd_float3(0, -0.03 * alto / z - sube, dz)
         parpadear(ahora)
         gesticular(ahora, pedido: pedido)

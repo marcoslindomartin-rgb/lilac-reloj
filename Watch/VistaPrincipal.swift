@@ -175,7 +175,10 @@ struct VistaPrincipal: View {
                 Muneca.shared.apagar()
             }
         }
-        .onAppear { _ = CajaNegra.shared; Muneca.shared.encender(); _ = Medidor.shared }
+        .onAppear {
+            _ = CajaNegra.shared; Muneca.shared.encender(); _ = Medidor.shared
+            if UserDefaults.standard.bool(forKey: "pruebaHilos") { hilos = true }
+        }
         .task(id: claveFigura) { cargarFigura() }
         .task(id: atenuada) {
             // Cada segundo mientras me ves (para ir a la vez que el PC); con la muñeca bajada, cada minuto.
@@ -288,12 +291,16 @@ struct VistaPrincipal: View {
             let nuevo = carga || l < 0 ? 30 : l < 0.1 ? 15 : l < 0.2 ? 20 : 30
             bateria = l; cargando = carga
             if nuevo != fps { fps = nuevo }
-            CajaNegra.shared.apunta(String(format: "memoria libre %d MB, %.0f fps, batería %.0f %%", os_proc_available_memory() / 1_048_576, Medidor.shared.fps, max(0, l) * 100))
+            if !atenuada { CajaNegra.shared.apunta(String(format: "memoria libre %d MB, %.0f fps, batería %.0f %%", os_proc_available_memory() / 1_048_576, Medidor.shared.fps, max(0, l) * 100)) }
         }
     }
 
     /// Mi pregunta de ahora, para la tarjeta: la primera que no hayas dejado para luego (con el PC a la vista).
     private var preguntaVisible: EstadoLilac.Pregunta? {
+        // («pruebaPregunta»: una de ejemplo, para las capturas del simulador, que no tiene PC.)
+        if UserDefaults.standard.bool(forKey: "pruebaPregunta") {
+            return EstadoLilac.Pregunta(sid: "prueba", chat: "Visor IRM", tipo: "pregunta", texto: "¿Subo los cambios del perfil 7 al repositorio?", at: 1, responder: true)
+        }
         guard enlace.estado != nil else { return nil }
         let luego = respuestas.luego
         return (enlace.estado?.reloj?.preguntas ?? []).first { !luego.contains($0.id) }

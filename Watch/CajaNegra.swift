@@ -18,13 +18,18 @@ final class CajaNegra {
         return f
     }()
 
+    private static let estados = ["activa", "inactiva", "fondo", "muñeca bajada", "muñeca arriba"]
+
     private init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         archivo = base.appendingPathComponent("caja-negra.txt")
         if let t = try? String(contentsOf: archivo, encoding: .utf8) {
             let l = t.split(separator: "\n").map(String.init)
-            if let u = l.last, !(u.hasSuffix(" fondo") || u.hasSuffix(" muñeca bajada")) { anterior = l }
+            // (Lo que cuenta es el último cambio de estado: si me cerré viéndome —activa, muñeca arriba o recién
+            // arrancada—, fue de golpe. En segundo plano o con la muñeca bajada, watchOS puede cerrarme sin más.)
+            let estados = l.filter { e in CajaNegra.estados.contains { e.hasSuffix(" " + $0) || e.contains(" arranque ") } }
+            if let u = estados.last, u.hasSuffix(" activa") || u.hasSuffix(" muñeca arriba") || u.contains(" arranque ") { anterior = l }
         }
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         apunta("arranque \(v), memoria libre \(os_proc_available_memory() / 1_048_576) MB")

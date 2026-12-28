@@ -140,6 +140,16 @@ struct PanelHilos: View {
         .padding(.top, 6)
         .background(RoundedRectangle(cornerRadius: 18).fill(Color(red: 0.05, green: 0.03, blue: 0.11).opacity(0.72)))
         .task {
+            // («pruebaHilos»: una lista de ejemplo, para las capturas del simulador, que no tiene PC.)
+            if UserDefaults.standard.bool(forKey: "pruebaHilos") {
+                lista = [
+                    Hilo(id: "a", titulo: "Visor IRM", proyecto: "IRM", mode: "tool", abierto: true, pregunta: "¿Subo los cambios?", tipo: "pregunta", ultima: "He corregido el perfil 7: ahora corta la topografía exacta.", t: 0),
+                    Hilo(id: "b", titulo: "Informe de balance", proyecto: "IRM", mode: "", abierto: true, pregunta: nil, tipo: nil, ultima: "El informe en Word está entregado en el hilo.", t: 0),
+                    Hilo(id: "c", titulo: "Lilac en el reloj", proyecto: "Lilac", mode: "", abierto: false, pregunta: nil, tipo: nil, ultima: "La 0.8.0 compila limpia.", t: 0),
+                ]
+                cargando = false
+                return
+            }
             // La lista, ya y cada 5 s mientras esté abierta; el hilo elegido, igual.
             while !Task.isCancelled {
                 if let l = await enlace.hilos() { lista = l }

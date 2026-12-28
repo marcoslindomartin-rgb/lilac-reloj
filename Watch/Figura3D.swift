@@ -94,8 +94,25 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
     private var zoom: Float = 1
     private var tocando = false
     private var soltado = Date.distantPast
-    weak var animador: Animador?
-    var sigoAlPC = false
+    // (28/12/2026) Lo que pone la vista cada segundo y lee el hilo de dibujo: con candado (sin él, un weak que se
+    // suelta a la vez que se lee podía cerrar la app).
+    private weak var _animador: Animador?
+    private var _sigoAlPC = false
+    private var _pensando = false
+    private var _tamVista: CGSize = .zero
+    var animador: Animador? {
+        get { candado.lock(); defer { candado.unlock() }; return _animador }
+        set { candado.lock(); _animador = newValue; candado.unlock() }
+    }
+    var sigoAlPC: Bool {
+        get { candado.lock(); defer { candado.unlock() }; return _sigoAlPC }
+        set { candado.lock(); _sigoAlPC = newValue; candado.unlock() }
+    }
+    /// El tamaño de la vista (puntos), para saber dónde queda mi cara en ella.
+    var tamVista: CGSize {
+        get { candado.lock(); defer { candado.unlock() }; return _tamVista }
+        set { candado.lock(); _tamVista = newValue; candado.unlock() }
+    }
     // El parpadeo: su textura con los ojos cerrados (la pinta Lilac con sus párpados), un instante cada pocos segundos.
     private var geometria: SCNGeometry?
     private var materialAbierto: SCNMaterial?
@@ -113,7 +130,10 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
     /// El gesto que viene después del pedido (al tocarme la cara: sorpresa y luego sonrisa).
     private var gestoTras: (nombre: String, durante: Double)?
     /// Si estoy pensando en el PC (una duda leve en la cara mientras no hablo). Lo pone la vista.
-    var pensando = false
+    var pensando: Bool {
+        get { candado.lock(); defer { candado.unlock() }; return _pensando }
+        set { candado.lock(); _pensando = newValue; candado.unlock() }
+    }
     // Mirarte (28/12/2026): sigo la inclinación de tu muñeca y miro adonde tocas. La cabeza: el nodo del busto o
     // el hueso de la cabeza; su punto de giro, la boca (o el centro de la cara).
     private var nodoCara: SCNNode?
@@ -139,6 +159,12 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
             return d.subdata(in: (base + p[0])..<(base + p[0] + p[1]))
         }
         guard let pos = trozo("pos"), let idx = trozo("idx") else { return nil }
+        // (Que el archivo cuadre antes de dárselo a SceneKit: uno de otra versión o roto la cerraba al leer fuera.)
+        let nV = info.verts, ancho = info.idx == 16 ? 2 : 4
+        guard info.v <= 1, nV > 0, info.tris > 0, pos.count >= nV * 12, idx.count >= info.tris * 3 * ancho else { return nil }
+        let normalesLeidas = trozo("nor").flatMap { $0.count >= nV * 12 ? $0 : nil }
+        if let uv = trozo("uv"), uv.count < nV * 8 { return nil }
+        if info.huesos > 0, let ji = trozo("ji"), let jw = trozo("jw"), ji.count < nV * 8 || jw.count < nV * 16 { return nil }
         self.avatar = avatar
         self.indice = indice
         self.tris = info.tris
@@ -147,7 +173,7 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
         // La malla.
         let V = info.verts
         var fuentes = [SCNGeometrySource(data: pos, semantic: .vertex, vectorCount: V, usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4, dataOffset: 0, dataStride: 12)]
-        if let n = trozo("nor") {
+        if let n = normalesLeidas {
             fuentes.append(SCNGeometrySource(data: n, semantic: .normal, vectorCount: V, usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4, dataOffset: 0, dataStride: 12))
         }
         if var uv = trozo("uv") {
@@ -182,7 +208,7 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
             var objetivos: [SCNGeometry] = []
             var reposo = [Float](repeating: 0, count: V * 3)
             _ = reposo.withUnsafeMutableBytes { pos.copyBytes(to: $0, count: min(pos.count, V * 12)) }
-            let normales = trozo("nor")
+            let normales = normalesLeidas
             for (nombre, n) in gs.sorted(by: { $0.key < $1.key }) {
                 guard let ii = trozo("g_\(nombre)_i"), let dd = trozo("g_\(nombre)_d"), dd.count >= n * 12 else { continue }
                 var delta = reposo
@@ -346,7 +372,7 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
             giro = simd_slerp(giro, simd_quatf(angle: 0, axis: simd_float3(0, 1, 0)), 0.05)
         }
         let g = giro, z = zoom
-        let an = animador, pc = sigoAlPC
+        let an = _animador, pc = _sigoAlPC
         if let p = gestoPedido, ahora > p.hasta, let s = gestoTras { gestoPedido = (s.nombre, ahora.addingTimeInterval(s.durante)); gestoTras = nil }
         let pedido = gestoPedido
         let dedoMira = miradaDedo.flatMap { ahora < $0.hasta ? $0.objetivo : nil }
@@ -438,12 +464,17 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
             let q = simd_quatf(angle: miradaAhora.x, axis: simd_float3(0, 1, 0)) * simd_quatf(angle: miradaAhora.y, axis: simd_float3(1, 0, 0))
             nodo.simdTransform = simd_float4x4(translation: p) * simd_float4x4(q) * simd_float4x4(translation: -p) * nodo.simdTransform
         }
+        // (En fracciones de la vista, con la proyección de la cámara para su tamaño: así cuadra con dónde tocas, sin
+        // mezclar puntos y píxeles.)
         let w = (nodo.parent ?? figura).simdConvertPosition(p, to: nil)
-        let s = r.projectPoint(SCNVector3(w.x, w.y, w.z))
-        let vp = r.currentViewport
-        if vp.width > 0, vp.height > 0 {
-            let c = CGPoint(x: CGFloat(s.x) / vp.width, y: CGFloat(s.y) / vp.height)
-            candado.lock(); caraEnPantalla = c; candado.unlock()
+        let tv = tamVista
+        if tv.width > 0, tv.height > 0, let cam = camara.camera {
+            let pr = simd_float4x4(cam.projectionTransform(withViewportSize: tv))
+            let c4 = pr * camara.simdWorldTransform.inverse * simd_float4(w, 1)
+            if c4.w > 0 {
+                let c = CGPoint(x: CGFloat((c4.x / c4.w + 1) / 2), y: CGFloat((1 - c4.y / c4.w) / 2))
+                candado.lock(); caraEnPantalla = c; candado.unlock()
+            }
         }
     }
 

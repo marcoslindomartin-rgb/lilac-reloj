@@ -11,6 +11,10 @@ import WatchConnectivity
 struct LilacTelefonoApp: App {
     @StateObject private var enlace = EnlaceTelefono.shared
 
+    // (28/12/2026) La conexión con el reloj, nada más arrancar: si el reloj despierta la app en segundo plano, que
+    // ya esté activa cuando llegan sus mensajes.
+    init() { _ = EnlaceTelefono.shared }
+
     var body: some Scene {
         WindowGroup {
             VistaTelefono().environmentObject(enlace)
@@ -37,6 +41,11 @@ final class EnlaceTelefono: NSObject, ObservableObject, WCSessionDelegate {
 
     override init() {
         super.init()
+        // (Lo que quedó de envíos de hace más de un día: fuera.)
+        let viejo = Date().addingTimeInterval(-86400)
+        for u in (try? FileManager.default.contentsOfDirectory(at: envios, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
+            if ((try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) < viejo { try? FileManager.default.removeItem(at: u) }
+        }
         if WCSession.isSupported() {
             WCSession.default.delegate = self
             WCSession.default.activate()
@@ -97,27 +106,44 @@ final class EnlaceTelefono: NSObject, ObservableObject, WCSessionDelegate {
         enCurso.remove(k)
     }
 
-    /// Baja esos archivos de Lilac y se los pasa al reloj, en orden.
+    /// Baja esos archivos de Lilac y se los pasa al reloj, en orden, con el índice primero (así el reloj prepara su
+    /// carpeta para este paquete). (28/12/2026) Lo pendiente de otro avatar o de otro paquete se cancela (lo nuevo
+    /// esperaba detrás de docenas de archivos viejos, que además pisaban al nuevo); lo que ya va en camino no se repite;
+    /// sin la caché (Lilac rehace sus paquetes con los mismos nombres); y si iOS corta el tiempo en segundo plano, se
+    /// para (el reloj vuelve a pedir lo que falte).
     @discardableResult
     private func pasar(_ avatar: String, clave: String, _ archivos: [String]) async -> Bool {
         var todos = true
-        let app = await MainActor.run { UIApplication.shared.beginBackgroundTask(withName: "paquete", expirationHandler: nil) }
+        let corte = Bandera()
+        let app = await MainActor.run { UIApplication.shared.beginBackgroundTask(withName: "paquete") { corte.poner() } }
         defer { Task { @MainActor in UIApplication.shared.endBackgroundTask(app) } }
-        for a in archivos {
-            let k = "\(avatar)/\(a)"
+        let s = WCSession.default
+        for t in s.outstandingFileTransfers {
+            let m = t.file.metadata ?? [:]
+            if m["voz"] == nil, (m["avatar"] as? String) != avatar || (m["clave"] as? String) != clave { t.cancel() }
+        }
+        let enCamino = Set(s.outstandingFileTransfers.compactMap { t -> String? in
+            let m = t.file.metadata ?? [:]
+            guard (m["avatar"] as? String) == avatar, (m["clave"] as? String) == clave else { return nil }
+            return m["archivo"] as? String
+        })
+        for a in ["indice.json"] + archivos.filter({ $0 != "indice.json" }) {
+            if corte.puesta { todos = false; break }
+            if enCamino.contains(a) { continue }
+            let k = "\(avatar)/\(clave)/\(a)"
             guard reservar(k) else { continue }
             guard let u = Lilac.url(dir, Lilac.rutaPaquete(avatar, a)),
-                  let r = try? await URLSession.shared.download(from: u),
-                  (r.1 as? HTTPURLResponse)?.statusCode == 200 else {
-                liberar(k)
-                todos = false
-                continue
+                  let r = try? await URLSession.shared.download(for: URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)) else {
+                liberar(k); todos = false; continue
             }
-            let destino = envios.appendingPathComponent("\(avatar)--\(a)")
+            guard (r.1 as? HTTPURLResponse)?.statusCode == 200 else {
+                try? FileManager.default.removeItem(at: r.0); liberar(k); todos = false; continue
+            }
+            let destino = envios.appendingPathComponent("\(avatar)--\(clave)--\(a)")
             try? FileManager.default.removeItem(at: destino)
             try? FileManager.default.moveItem(at: r.0, to: destino)
-            WCSession.default.transferFile(destino, metadata: ["avatar": avatar, "archivo": a, "clave": clave])
-            await MainActor.run { enviando = WCSession.default.outstandingFileTransfers.count }
+            s.transferFile(destino, metadata: ["avatar": avatar, "archivo": a, "clave": clave])
+            await MainActor.run { enviando = s.outstandingFileTransfers.count }
         }
         return todos
     }
@@ -160,7 +186,7 @@ final class EnlaceTelefono: NSObject, ObservableObject, WCSessionDelegate {
     func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
         let m = fileTransfer.file.metadata ?? [:]
         if let a = m["avatar"] as? String, let f = m["archivo"] as? String {
-            candado.lock(); enCurso.remove("\(a)/\(f)"); candado.unlock()
+            candado.lock(); enCurso.remove("\(a)/\((m["clave"] as? String) ?? "")/\(f)"); candado.unlock()
         }
         if error == nil { try? FileManager.default.removeItem(at: fileTransfer.file.fileURL) }
         DispatchQueue.main.async { self.enviando = session.outstandingFileTransfers.count }
@@ -180,8 +206,12 @@ final class EnlaceTelefono: NSObject, ObservableObject, WCSessionDelegate {
         let d = dir
         switch m["pedir"] as? String {
         case "estado":
-            guard let u = Lilac.url(d, "/m/estado", consulta: (m["oye"] as? Bool) == true ? "oye=1" : nil) else { contestar?([:]); return }
-            URLSession.shared.dataTask(with: u) { datos, _, _ in contestar?(datos.map { ["json": $0] as [String: Any] } ?? [:]) }.resume()
+            // (Solo lo del reloj, sin caché y con tope de 5 s: antes iba el estado entero y esperaba hasta un minuto.)
+            let q = "reloj=1" + ((m["oye"] as? Bool) == true ? "&oye=1" : "")
+            Task {
+                let r = try? await Lilac.datos(d, "/m/estado", consulta: q, espera: 5)
+                contestar?(r.flatMap { $0.1 == 200 ? ["json": $0.0] as [String: Any] : nil } ?? [:])
+            }
         case "indice":
             guard let a = m["avatar"] as? String else { contestar?([:]); return }
             Task {
@@ -211,7 +241,7 @@ final class EnlaceTelefono: NSObject, ObservableObject, WCSessionDelegate {
             guard let t = m["texto"] as? String else { contestar?([:]); return }
             let chat = m["chat"] as? String
             Task {
-                let res = await Lilac.dictar(d, t, chat: chat)
+                let res = await Lilac.dictar(d, t, chat: chat, id: m["id"] as? String)
                 contestar?(res.flatMap { try? JSONEncoder().encode($0) }.map { ["json": $0] as [String: Any] } ?? [:])
             }
         case "saludo":
@@ -258,4 +288,12 @@ struct VistaTelefono: View {
             }
         }
     }
+}
+
+/// Una señal que se pone una vez (desde el aviso de iOS de que se acaba el tiempo en segundo plano).
+final class Bandera: @unchecked Sendable {
+    private let candado = NSLock()
+    private var valor = false
+    func poner() { candado.lock(); valor = true; candado.unlock() }
+    var puesta: Bool { candado.lock(); defer { candado.unlock() }; return valor }
 }

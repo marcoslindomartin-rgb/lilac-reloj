@@ -128,7 +128,8 @@ enum Lilac {
 
     /// oye: me estás viendo con mi voz puesta (así el PC calla si no lo usas, y no hablo dos veces).
     static func pedir(_ base: String, oye: Bool = false) async throws -> EstadoLilac {
-        let (d, codigo) = try await datos(base, "/m/estado", consulta: oye ? "oye=1" : nil, espera: 6)
+        // (reloj=1: solo lo del reloj; el estado entero pasa de 20 KB y va por Bluetooth cada segundo.)
+        let (d, codigo) = try await datos(base, "/m/estado", consulta: "reloj=1" + (oye ? "&oye=1" : ""), espera: 6)
         guard codigo == 200 else { throw URLError(.badServerResponse) }
         return try JSONDecoder().decode(EstadoLilac.self, from: d)
     }
@@ -139,11 +140,13 @@ enum Lilac {
 
     /// Lo que has dictado, a Lilac (que lo lleva a tu chat como si lo hubieras dicho allí).
     /// chat: la sesión de una de mis preguntas (la respuesta va a ese chat o a ninguno).
-    static func dictar(_ base: String, _ texto: String, chat: String? = nil) async -> Dictado? {
+    /// id: el mismo para los dos caminos (directo y por el iPhone): Lilac no lo lleva dos veces al chat.
+    static func dictar(_ base: String, _ texto: String, chat: String? = nil, id: String? = nil, espera: TimeInterval = 12) async -> Dictado? {
         var j: [String: Any] = ["texto": texto]
         if let chat, !chat.isEmpty { j["chat"] = chat }
+        if let id { j["id"] = id }
         guard let u = url(base, "/m/reloj/texto"), let cuerpo = try? JSONSerialization.data(withJSONObject: j) else { return nil }
-        var r = URLRequest(url: u, timeoutInterval: 12)
+        var r = URLRequest(url: u, timeoutInterval: espera)
         r.httpMethod = "POST"
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         r.setValue("1", forHTTPHeaderField: "x-lilac-reloj")

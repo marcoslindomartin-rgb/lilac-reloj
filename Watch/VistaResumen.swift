@@ -63,6 +63,9 @@ struct VistaResumen: View {
     }
 
     private func responder(_ p: EstadoLilac.Pregunta, _ t: String) {
+        // (Un toque doble no manda dos respuestas: la primera deja «Enviando…» y las siguientes no hacen nada.)
+        guard enviado[p.id] == nil else { return }
+        enviado[p.id] = "Enviando «\(t)»…"
         Task { @MainActor in
             await enlace.dictar(t, chat: p.sid)
             let r = enlace.dictado?.resultado

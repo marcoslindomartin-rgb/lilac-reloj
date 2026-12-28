@@ -4,6 +4,11 @@
 //
 // Además trae el paquete del avatar que tengas puesto en el PC: primero su índice, luego sus archivos (lo
 // que se ve antes que nada primero). Directo si se puede; si no, el iPhone los baja y me los pasa.
+//
+// (28/12/2026, repaso de fallos) Toda espera tiene tope; si el directo acaba de fallar no se reintenta en 30 s
+// (cada estado tardaba 6 s más); un cambio de avatar a media descarga corta la del viejo; los archivos de otro
+// paquete (de otra clave, que el iPhone pasaba horas después) se descartan; la voz que llega por archivo solo suena
+// si es la que espero.
 import Foundation
 import WatchConnectivity
 
@@ -25,8 +30,12 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
 
     private let almacen = Almacen.shared
     private var directoVa = false
+    private var directoFallo = Date.distantPast
     private var pedidoAlTelefono: [String: Date] = [:]
-    private var descargando = false
+    private var actualizando = false
+    // La descarga en curso: de qué avatar y clave, para cortarla si cambias de avatar.
+    private var tareaTraer: Task<Void, Never>?
+    private var trayendoDe: String?
 
     override init() {
         super.init()
@@ -35,10 +44,10 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
             WCSession.default.delegate = self
             WCSession.default.activate()
         }
-        // (Al abrir: el último paquete que se vio, sin esperar al PC.)
+        // (Al abrir: el último paquete que se vio, sin esperar al PC; y sus caras, a la complicación.)
         if let a = UserDefaults.standard.string(forKey: "avatarVisto"), let ind = almacen.indice(a) {
             let v = AvatarVisto(avatar: a, indice: ind)
-            if v.listo { visto = v }
+            if v.listo { visto = v; almacen.compartirCaras(a, ind) }
         }
     }
 
@@ -49,21 +58,36 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
         }
     }
 
+    /// ¿Pruebo el directo? Si ya iba, sí; si acaba de fallar, solo cada 30 s (si no, cada intento tarda su espera).
+    @MainActor
+    private var probarDirecto: Bool {
+        !direccion.isEmpty && (directoVa || Date().timeIntervalSince(directoFallo) > 30)
+    }
+
+    @MainActor
+    private func directoFalla() { directoVa = false; directoFallo = Date() }
+
     // MARK: El estado
 
     @MainActor
     func actualizar() async {
-        if !direccion.isEmpty, let e = try? await Lilac.pedir(direccion, oye: oye) {
-            directoVa = true
-            recibir(e, "directo")
-            return
+        // (Uno cada vez: si el anterior aún espera, este no se suma.)
+        guard !actualizando else { return }
+        actualizando = true
+        defer { actualizando = false }
+        if probarDirecto {
+            if let e = try? await Lilac.pedir(direccion, oye: oye) {
+                directoVa = true
+                recibir(e, "directo")
+                return
+            }
+            directoFalla()
         }
-        directoVa = false
         if let e = await porTelefono() {
             recibir(e, "por el iPhone")
             return
         }
-        // Sin respuesta un rato: lo digo; si fue hace poco, dejo lo último.
+        // Sin respuesta un rato: lo digo; si fue hace poco, dejo lo último (sin seguirlo: ver sigoAlPC).
         if let u = ultima, Date().timeIntervalSince(u) < 120 { return }
         estado = nil
         via = ""
@@ -75,7 +99,8 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
         via = v
         ultima = Date()
         if let p = e.reloj?.paquete { comprobarPaquete(p) }
-        VozReloj.shared.nuevas(e)
+        // (Mis frases nuevas, a la cola solo si me ves y oyes; si no, solo se apuntan como dichas.)
+        VozReloj.shared.nuevas(e, encolar: oye)
     }
 
     /// ¿Me ha contado el PC hace poco lo que hace? (Si no, vivo por mi cuenta.)
@@ -84,42 +109,51 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
         return Date().timeIntervalSince(u) < 6
     }
 
+    /// ¿Ni el PC ni el iPhone contestan desde hace un rato? (La vista pregunta entonces cada 5 s.)
+    var sinNadie: Bool { ultima.map { Date().timeIntervalSince($0) > 10 } ?? true }
+
     private func porTelefono() async -> EstadoLilac? {
         guard let r = await mensaje(["pedir": "estado", "oye": oye]), let d = r["json"] as? Data else { return nil }
         return try? JSONDecoder().decode(EstadoLilac.self, from: d)
     }
 
-    private func mensaje(_ m: [String: Any]) async -> [String: Any]? {
+    /// Un mensaje al iPhone y su respuesta, con tope de tiempo (si WatchConnectivity no contesta nunca, la espera
+    /// no se queda colgada para siempre: se paraba el bucle de la vista y la voz).
+    private func mensaje(_ m: [String: Any], tope: Double = 8) async -> [String: Any]? {
         let s = WCSession.default
         guard s.activationState == .activated, s.isReachable else { return nil }
         // (28/12/2026) Una sola respuesta: con el iPhone yéndose y viniendo, WatchConnectivity puede dar la contestación
-        // y además un error; reanudar dos veces la espera cierra la app de golpe. La segunda se descarta.
+        // y además un error; reanudar dos veces la espera cierra la app de golpe. La segunda (o el tope) se descarta.
         return await withCheckedContinuation { (cont: CheckedContinuation<[String: Any]?, Never>) in
             let una = UnaVez()
             s.sendMessage(m, replyHandler: { r in if una.primera() { cont.resume(returning: r) } }, errorHandler: { _ in if una.primera() { cont.resume(returning: nil) } })
+            DispatchQueue.global().asyncAfter(deadline: .now() + tope) { if una.primera() { cont.resume(returning: nil) } }
         }
     }
-
-    /// ¿Ni el PC ni el iPhone contestan ahora? (La vista pregunta entonces más despacio.)
-    var sinNadie: Bool { estado == nil && via.isEmpty }
 
     // MARK: El paquete
 
     @MainActor
     private func comprobarPaquete(_ p: EstadoLilac.Paquete) {
         preparandoEnPC = p.listo ? nil : (p.progreso ?? 0)
-        guard p.listo, let clave = p.clave, !descargando else { return }
+        guard p.listo, let clave = p.clave else { return }
+        let k = "\(p.avatar)/\(clave)"
         let local = almacen.indice(p.avatar)
         if local?.clave == clave, let ind = local, almacen.faltan(p.avatar, ind).isEmpty {
+            tareaTraer?.cancel(); tareaTraer = nil; trayendoDe = nil
+            if trayendo?.avatar != p.avatar { trayendo = nil }
             mostrar(p.avatar, ind)
             return
         }
-        descargando = true
+        // (Ya se trae este: se deja. Si se traía otro avatar o clave, se corta y se empieza este.)
+        if trayendoDe == k, tareaTraer != nil { return }
+        tareaTraer?.cancel()
+        if trayendo?.avatar != p.avatar { trayendo = nil }
+        trayendoDe = k
         let avatar = p.avatar
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            await self.traer(avatar, clave: clave)
-            self.descargando = false
+        tareaTraer = Task { @MainActor [weak self] in
+            await self?.traer(avatar, clave: clave)
+            if self?.trayendoDe == k { self?.tareaTraer = nil; self?.trayendoDe = nil }
         }
     }
 
@@ -141,27 +175,30 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
         // 1. El índice.
         var ind = almacen.indice(avatar)
         if ind?.clave != clave {
-            guard let d = await indice(avatar), let nuevo = almacen.guardarIndice(avatar, d) else { return }
+            guard let d = await indice(avatar), !Task.isCancelled, let nuevo = almacen.guardarIndice(avatar, d) else { return }
             ind = nuevo
         }
-        guard let ind else { return }
+        guard let ind, !Task.isCancelled else { return }
         // 2. Los archivos que faltan, en orden. Directo, uno a uno; si no, todos al iPhone de una vez.
         var faltan = almacen.faltan(avatar, ind)
         let total = ind.archivosEnOrden.count
         trayendo = (avatar, total - faltan.count, total)
         if directoVa {
-            while let a = faltan.first {
+            while let a = faltan.first, !Task.isCancelled {
                 guard await bajar(avatar, a.nombre) else { break }
                 faltan.removeFirst()
+                guard !Task.isCancelled else { return }
                 trayendo = (avatar, total - faltan.count, total)
                 mostrar(avatar, ind)
             }
         }
+        guard !Task.isCancelled else { return }
         if !faltan.isEmpty { pedirAlTelefono(avatar, clave: clave, faltan.map { $0.nombre }) }
         if faltan.isEmpty { trayendo = nil }
         mostrar(avatar, ind)
     }
 
+    @MainActor
     private func indice(_ avatar: String) async -> Data? {
         let ruta = Lilac.rutaPaquete(avatar, "indice.json")
         if directoVa, let r = try? await Lilac.datos(direccion, ruta), r.1 == 200 { return r.0 }
@@ -169,10 +206,13 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
         return r["json"] as? Data
     }
 
+    @MainActor
     private func bajar(_ avatar: String, _ archivo: String) async -> Bool {
-        guard let u = Lilac.url(direccion, Lilac.rutaPaquete(avatar, archivo)),
-              let r = try? await URLSession.shared.download(from: u),
-              (r.1 as? HTTPURLResponse)?.statusCode == 200 else { return false }
+        // (Sin la caché: Lilac rehace sus paquetes con los mismos nombres.)
+        guard let u = Lilac.url(direccion, Lilac.rutaPaquete(avatar, archivo)) else { return false }
+        let pedido = URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+        guard let r = try? await URLSession.shared.download(for: pedido) else { return false }
+        guard (r.1 as? HTTPURLResponse)?.statusCode == 200 else { try? FileManager.default.removeItem(at: r.0); return false }
         almacen.poner(avatar, archivo, desde: r.0)
         return true
     }
@@ -189,41 +229,48 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
 
     // MARK: Mi voz y lo que me dictas
 
-    /// El audio de una frase mía: directo, o por el iPhone (que me la pasa en AAC).
-    func audioVoz(_ id: Int) async -> Data? {
-        if directoVa, let r = try? await Lilac.datos(direccion, Lilac.rutaVoz(id)), r.1 == 200 { return r.0 }
-        guard let r = await mensaje(["pedir": "voz", "id": id]) else { return nil }
-        return r["audio"] as? Data
+    /// El audio de una frase mía: directo, o por el iPhone (que me la pasa en AAC). Si es larga, el iPhone la manda
+    /// como archivo: entonces `porArchivo` (Voz.swift la espera un rato).
+    @MainActor
+    func audioVoz(_ id: Int) async -> (audio: Data?, porArchivo: Bool) {
+        if directoVa, let r = try? await Lilac.datos(direccion, Lilac.rutaVoz(id)), r.1 == 200 { return (r.0, false) }
+        guard let r = await mensaje(["pedir": "voz", "id": id], tope: 15) else { return (nil, false) }
+        return (r["audio"] as? Data, (r["archivo"] as? Bool) == true)
     }
 
-    /// Lo que has dictado, a Lilac: directo o por el iPhone. Luego te digo adónde fue.
+    /// Lo que has dictado, a Lilac: directo o por el iPhone, con el mismo id (no llega dos veces). Luego te digo
+    /// adónde fue.
     @MainActor
     func dictar(_ texto: String, chat: String? = nil) async {
         let t = texto.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
+        let id = UUID().uuidString
         var res: Dictado?
-        if !direccion.isEmpty { res = await Lilac.dictar(direccion, t, chat: chat) }
-        var m: [String: Any] = ["pedir": "texto", "texto": t]
+        if probarDirecto {
+            res = await Lilac.dictar(direccion, t, chat: chat, id: id, espera: 6)
+            if res == nil { directoFalla() }
+        }
+        var m: [String: Any] = ["pedir": "texto", "texto": t, "id": id]
         if let chat { m["chat"] = chat }
-        if res == nil, let r = await mensaje(m), let d = r["json"] as? Data {
+        if res == nil, let r = await mensaje(m, tope: 12), let d = r["json"] as? Data {
             res = try? JSONDecoder().decode(Dictado.self, from: d)
         }
         dictado = (res, Date())
     }
 
-    /// El saludo de la mañana (Lilac decide si ya lo dijo hoy): directo o por el iPhone.
-    func saludo() async {
-        if !direccion.isEmpty, await Lilac.saludo(direccion) { return }
-        _ = await mensaje(["pedir": "saludo"])
+    /// El saludo de la mañana (Lilac decide si ya lo dijo hoy): directo o por el iPhone. ¿Llegó?
+    @MainActor
+    func saludo() async -> Bool {
+        if probarDirecto, await Lilac.saludo(direccion) { return true }
+        return ((await mensaje(["pedir": "saludo"]))?["ok"] as? Bool) == true
     }
 
     // MARK: Lo que mido, al PC
 
     func informar(_ datos: [String: Any]) {
         guard let d = try? JSONSerialization.data(withJSONObject: datos) else { return }
-        let dir = direccion, directo = directoVa
-        Task {
-            if directo { await Lilac.informar(dir, d); return }
+        Task { @MainActor in
+            if self.directoVa { await Lilac.informar(self.direccion, d); return }
             let s = WCSession.default
             if s.activationState == .activated, s.isReachable { s.sendMessage(["pedir": "informe", "json": d], replyHandler: nil, errorHandler: nil) }
         }
@@ -239,20 +286,31 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
         if let d = applicationContext["direccion"] as? String, !d.isEmpty { guardar(d) }
     }
 
-    /// Un archivo del paquete que me pasa el iPhone. (Hay que moverlo antes de volver: luego se borra.)
+    /// Un archivo que me pasa el iPhone. (Hay que moverlo antes de volver: luego se borra.)
     func session(_ session: WCSession, didReceive file: WCSessionFile) {
-        // (Una frase mía larga, que no cabía en un mensaje.)
-        if file.metadata?["voz"] != nil {
-            if let d = try? Data(contentsOf: file.fileURL) { Task { @MainActor in VozReloj.shared.reproducir(d) } }
+        // (Una frase mía larga, que no cabía en un mensaje: solo si es la que espero.)
+        if let id = file.metadata?["voz"] as? Int {
+            if let d = try? Data(contentsOf: file.fileURL) { Task { @MainActor in VozReloj.shared.archivoLlegado(id, d) } }
             return
         }
         guard let m = file.metadata, let avatar = m["avatar"] as? String, let archivo = m["archivo"] as? String else { return }
-        almacen.poner(avatar, archivo, desde: file.fileURL)
+        let clave = m["clave"] as? String
+        // El índice (el iPhone lo manda primero): si es de otra clave, deja la carpeta lista para el paquete nuevo.
+        if archivo == "indice.json" {
+            if let d = try? Data(contentsOf: file.fileURL) { _ = almacen.guardarIndice(avatar, d) }
+        } else {
+            // (Un archivo de otro paquete, de antes: fuera; pisaría al nuevo.)
+            if let clave, let local = almacen.indice(avatar), local.clave != clave { return }
+            almacen.poner(avatar, archivo, desde: file.fileURL)
+        }
+        let esCara = archivo.hasPrefix("cara_")
         Task { @MainActor [weak self] in
             guard let self, let ind = self.almacen.indice(avatar) else { return }
             let total = ind.archivosEnOrden.count, faltan = self.almacen.faltan(avatar, ind).count
-            self.trayendo = faltan == 0 ? nil : (avatar, total - faltan, total)
+            if self.trayendo?.avatar == avatar || self.trayendo == nil { self.trayendo = faltan == 0 ? nil : (avatar, total - faltan, total) }
             self.mostrar(avatar, ind)
+            // (Las caras, a la complicación según llegan: si no, se quedaba con el orbe o el avatar anterior.)
+            if esCara, self.visto?.avatar == avatar { self.almacen.compartirCaras(avatar, ind) }
         }
     }
 }

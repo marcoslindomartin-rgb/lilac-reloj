@@ -41,6 +41,16 @@ final class Medidor {
         desde = Date()
     }
 
+    /// Cuándo caduca la firma de la app (ExpirationDate de su perfil, embedded.mobileprovision): con la firma
+    /// gratuita, a los 7 días; Lilac avisa la víspera. Nil si no hay perfil (simulador).
+    static let caducidad: String? = {
+        guard let u = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+              let d = try? Data(contentsOf: u), let t = String(data: d, encoding: .isoLatin1),
+              let k = t.range(of: "<key>ExpirationDate</key>"), let a = t.range(of: "<date>", range: k.upperBound..<t.endIndex),
+              let b = t.range(of: "</date>", range: a.upperBound..<t.endIndex) else { return nil }
+        return String(t[a.upperBound..<b.lowerBound])
+    }()
+
     func quizaInformar(_ enlace: Enlace, avatar: String?, fpsPaquete: Int?, modo: String = "3d", tris: Int? = nil) {
         candado.lock(); defer { candado.unlock() }
         let b = WKInterfaceDevice.current().batteryLevel
@@ -65,6 +75,7 @@ final class Medidor {
         if let tris { d["tris"] = tris }
         if bateriaInicio >= 0, b >= 0, minutos > 1 { d["bateriaPorHora"] = Double(bateriaInicio - b) / minutos * 60 }
         d["memoriaLibreMB"] = os_proc_available_memory() / 1_048_576
+        if let c = Medidor.caducidad { d["caduca"] = c }
         muestras.removeAll()
         enlace.informar(d)
     }

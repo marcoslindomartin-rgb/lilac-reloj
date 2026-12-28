@@ -16,7 +16,11 @@ struct HablarConLilac: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let base = UserDefaults.standard.string(forKey: Lilac.claveDireccion) ?? ""
         guard !base.isEmpty else { return .result(dialog: "Primero manda la dirección de Lilac desde el iPhone.") }
-        guard let r = await Lilac.dictar(base, texto) else { return .result(dialog: "No he podido llegar al PC.") }
+        // (Por donde vaya la app: directo o, fuera de casa, por el iPhone; antes solo iba directo y fuera fallaba.)
+        _ = base
+        await Enlace.shared.dictar(texto)
+        let r = await MainActor.run { Enlace.shared.dictado?.resultado }
+        guard let r else { return .result(dialog: "No he podido llegar al PC.") }
         return .result(dialog: IntentDialog(stringLiteral: "Hecho: va a \(r.a ?? "tu chat")."))
     }
 }

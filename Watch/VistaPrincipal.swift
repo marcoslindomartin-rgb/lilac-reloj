@@ -53,7 +53,9 @@ struct VistaPrincipal: View {
                     cabecera
                     Spacer()
                     // (A los dos lados, sitio para el micro: lo de abajo no pasa por debajo de él.)
-                    pie.padding(.horizontal, 34).padding(.bottom, 2)
+                    // (Se redibuja cada medio segundo: «Enviado a…» y los subtítulos se quitan a su hora, aunque no llegue
+                    // un estado nuevo.)
+                    TimelineView(.periodic(from: .now, by: 0.5)) { _ in pie }.padding(.horizontal, 34).padding(.bottom, 2)
                 }
                 .allowsHitTesting(false)
             }
@@ -92,7 +94,7 @@ struct VistaPrincipal: View {
             }
         }
         .contentShape(Rectangle())
-        .background(GeometryReader { g in Color.clear.onAppear { tam = g.size }.onChange(of: g.size) { _, s in tam = s } })
+        .background(GeometryReader { g in Color.clear.onAppear { tam = g.size }.onChange(of: g.size) { _, s in tam = s; figura?.tamVista = s } })
         // Tocarme: en la cara, me sorprendo, sonrío y te miro; en el resto, saludo.
         .onTapGesture { p in
             guard let f = figura else { return }
@@ -116,7 +118,7 @@ struct VistaPrincipal: View {
                 Muneca.shared.apagar()
             }
         }
-        .onAppear { Muneca.shared.encender() }
+        .onAppear { Muneca.shared.encender(); _ = Medidor.shared }
         .task(id: claveFigura) { cargarFigura() }
         .task(id: atenuada) {
             // Cada segundo mientras me ves (para ir a la vez que el PC); con la muñeca bajada, cada minuto.
@@ -130,7 +132,8 @@ struct VistaPrincipal: View {
                     figura?.animador = animador
                     figura?.sigoAlPC = enlace.sigoAlPC
                     if !atenuada, let f = figura {
-                        animador.seguir(enlace.estado?.reloj?.mov, recibido: enlace.ultima ?? Date(), rep: f)
+                        // (El movimiento del PC solo si es de ahora: uno viejo hacía repetir el gesto cada segundo.)
+                        animador.seguir(enlace.sigoAlPC ? enlace.estado?.reloj?.mov : nil, recibido: enlace.ultima ?? Date(), rep: f)
                         Medidor.shared.quizaInformar(enlace, avatar: v.avatar, fpsPaquete: 30, modo: "3d", tris: f.tris)
                     }
                 }
@@ -145,6 +148,7 @@ struct VistaPrincipal: View {
     @ViewBuilder private var contenido: some View {
         if let fig = figura {
             SceneView(scene: fig.escena, pointOfView: fig.camara, options: [.rendersContinuously], preferredFramesPerSecond: fps, antialiasingMode: fps < 30 ? .none : .multisampling2X, delegate: fig)
+                .id(ObjectIdentifier(fig))
                 .ignoresSafeArea()
         } else if let q = enlace.visto?.quieta {
             // (Mientras llega mi 3D: mi foto quieta.)
@@ -185,8 +189,8 @@ struct VistaPrincipal: View {
         let d = Calendar.current.dateComponents([.year, .month, .day, .hour], from: Date())
         let hoy = "\(d.year ?? 0)-\(d.month ?? 0)-\(d.day ?? 0)"
         if (d.hour ?? 0) >= 6, UserDefaults.standard.string(forKey: "saludoDia") != hoy, VozReloj.shared.activa {
-            UserDefaults.standard.set(hoy, forKey: "saludoDia")
-            Task { await enlace.saludo() }
+            // (Se apunta solo si llegó: sin conexión, lo intento otra vez al volver a mirarme.)
+            Task { if await enlace.saludo() { UserDefaults.standard.set(hoy, forKey: "saludoDia") } }
         }
     }
 
@@ -194,8 +198,10 @@ struct VistaPrincipal: View {
     /// pregunta mía nueva (o termino algo), mi estado para el widget, y menos fotogramas con poca batería.
     private func novedades() {
         let r = enlace.estado?.reloj
-        if let c = r?.cara, c.id != ultimaCara { ultimaCara = c.id; figura?.caraDelPC(c.nombre) }
-        figura?.pensando = r?.pensando ?? false
+        // (La cara y el «pensando», solo con un estado de ahora; con uno viejo me quedaba con la duda puesta.)
+        let ahora = enlace.sigoAlPC ? r : nil
+        if let c = ahora?.cara, c.id != ultimaCara { ultimaCara = c.id; figura?.caraDelPC(c.nombre) }
+        figura?.pensando = ahora?.pensando ?? false
         if let ps = r?.preguntas {
             let ids = Set(ps.map { $0.id })
             if let antes = preguntasVistas, !ids.subtracting(antes).isEmpty, !atenuada { WKInterfaceDevice.current().play(.notification) }
@@ -224,13 +230,17 @@ struct VistaPrincipal: View {
     }
 
     private var claveFigura: String {
-        "\(voltearUV)|\(enlace.visto?.avatar ?? "")|\(enlace.visto?.indice.clave ?? "")|\(enlace.trayendo?.hechos ?? -1)"
+        // (Sin cuántos archivos han llegado: con cada uno se rehacía el 3D entero, con dos modelos en memoria a la vez.)
+        "\(voltearUV)|\(enlace.visto?.avatar ?? "")|\(enlace.visto?.indice.clave ?? "")|\(enlace.visto?.tiene3D ?? false)"
     }
 
     private func cargarFigura() {
         guard let v = enlace.visto else { figura = nil; return }
-        if let fig = figura, fig.avatar == v.avatar, fig.indice == v.indice, enlace.trayendo == nil { return }
+        if let fig = figura, fig.avatar == v.avatar, fig.indice == v.indice { return }
+        // (Otro avatar: fuera el 3D del anterior ya, antes de cargar el nuevo; mientras, la foto quieta.)
+        if let fig = figura, fig.avatar != v.avatar { figura = nil; _ = fig }
         guard v.tiene3D, let fig = Figura3D(avatar: v.avatar, indice: v.indice) else { return }
+        fig.tamVista = tam
         fig.animador = animador
         fig.sigoAlPC = enlace.sigoAlPC
         fig.ponerZoom(Float(zoom))
@@ -287,8 +297,8 @@ struct VistaPrincipal: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
                 .background(Color(red: 0.25, green: 0.17, blue: 0.5).opacity(0.85), in: Capsule())
-        } else if let d = VozReloj.shared.habla().texto ?? enlace.estado?.reloj?.dice?.texto, !d.isEmpty {
-            // (Los subtítulos: la frase que suena aquí; si no, la que digo en el PC.)
+        } else if let d = subtitulo, !d.isEmpty {
+            // (Los subtítulos: la frase que suena aquí; si no, la que digo en el PC, solo si el estado es de ahora mismo.)
             Text(d)
                 .font(.footnote)
                 .lineLimit(3)
@@ -310,6 +320,15 @@ struct VistaPrincipal: View {
                 .padding(.vertical, 3)
                 .background(Color.black.opacity(0.6), in: Capsule())
         }
+    }
+
+    /// Lo que digo: la frase que suena en el reloj o, si no suena nada aquí, la que digo en el PC, pero solo con un
+    /// estado de hace menos de 3 s (si el reloj deja de recibirlo, no se queda pegada la última frase).
+    private var subtitulo: String? {
+        let h = VozReloj.shared.habla()
+        if h.sonando, let t = h.texto, !t.isEmpty { return t }
+        guard let u = enlace.ultima, Date().timeIntervalSince(u) < 3 else { return nil }
+        return enlace.estado?.reloj?.dice?.texto
     }
 
     private var textoEspera: String {

@@ -156,8 +156,12 @@ jobs:
           RT=$(rt)
           if [ -z "$RT" ]; then xcodebuild -downloadPlatform iOS; RT=$(rt); fi
           xcrun simctl list devicetypes | grep -i iphone || true
-          DT=$(xcrun simctl list devicetypes | grep -E "iPhone [0-9]+ Pro \(" | tail -1 | sed -E 's/.*\((com[^)]+)\).*/\1/')
-          [ -z "$DT" ] && DT=$(xcrun simctl list devicetypes | grep -E "iPhone.* Pro" | tail -1 | sed -E 's/.*\((com[^)]+)\).*/\1/')
+          # (Uno con isla dinámica: el más nuevo de estos que haya; la lista no va en orden.)
+          DT=""
+          for m in "iPhone 17 Pro" "iPhone 16 Pro" "iPhone 15 Pro" "iPhone 14 Pro"; do
+            DT=$(xcrun simctl list devicetypes | grep -F "$m (" | head -1 | sed -E 's/.*\((com[^)]+)\).*/\1/')
+            [ -n "$DT" ] && break
+          done
           echo "runtime $RT, tipo $DT"
           U=$(xcrun simctl create "iPhone Lilac" "$DT" "$RT")
           echo "udid=$U" >> "$GITHUB_OUTPUT"

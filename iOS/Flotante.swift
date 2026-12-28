@@ -22,7 +22,7 @@ import SceneKit
 import UIKit
 import UniformTypeIdentifiers
 
-final class Flotante: NSObject, ObservableObject {
+final class Flotante: NSObject, ObservableObject, @unchecked Sendable {
     static let shared = Flotante()
     /// Que la ventana salga sola al salir de la app (por defecto, sí).
     static let claveAuto = "flotanteAuto"

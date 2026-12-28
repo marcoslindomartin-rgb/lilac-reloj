@@ -115,7 +115,7 @@ final class ActividadMovil: ObservableObject {
         guard contestadas[k] == nil else { return }
         contestadas[k] = Date()
         avisoIsla = ("Enviando «\(respuesta)»…", Date().addingTimeInterval(20))
-        await poner(ultimoEstado)
+        await retocar()
         let base = UserDefaults.standard.string(forKey: Lilac.claveDireccion) ?? ""
         var r: Dictado?
         if !base.isEmpty { r = await Lilac.dictar(base, respuesta, chat: sid, id: UUID().uuidString) }
@@ -127,6 +127,32 @@ final class ActividadMovil: ObservableObject {
             avisoIsla = (r?.error == "chat" ? "No encuentro ese chat en el PC." : "No he podido enviarlo.", Date().addingTimeInterval(8))
         }
         NSLog("LilacFlotante: respuesta «%@» desde la isla: %@", respuesta, r?.a ?? "sin enviar")
+        // (Y lo de ahora en el PC, si contesta.)
+        if !base.isEmpty, let e = try? await Lilac.pedir(base) { ultimoEstado = e }
+        await retocar()
+    }
+
+    /// Contestada desde la app (los hilos): que la isla no la siga enseñando.
+    func yaContestada(sid: String, at: Double) async {
+        contestadas[ActividadMovil.id(sid, at)] = Date()
         await poner(ultimoEstado)
+    }
+
+    /// La isla al día tras contestar. Si la app se ha despertado solo para eso (aún sin estado del PC), retoco lo que
+    /// ya enseña: sin la pregunta contestada y con el aviso.
+    private func retocar() async {
+        if ultimoEstado != nil { await poner(ultimoEstado); return }
+        if actividad == nil { actividad = Activity<AtributosLilac>.activities.first }
+        guard let a = actividad else { return }
+        var s = a.content.state
+        if let p = s.pregunta, contestadas[ActividadMovil.id(p.sid, p.at)] != nil {
+            s.pregunta = nil
+            s.pendientes = max(0, s.pendientes - 1)
+        }
+        s.aviso = avisoIsla.flatMap { Date() < $0.hasta ? $0.texto : nil }
+        ultimo = s
+        cuandoUltimo = Date()
+        ocupadaCuando = Date()
+        await a.update(ActivityContent(state: s, staleDate: Date().addingTimeInterval(120)))
     }
 }

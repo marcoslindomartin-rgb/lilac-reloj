@@ -270,17 +270,29 @@ final class EnlaceTelefono: NSObject, ObservableObject, WCSessionDelegate {
 struct VistaTelefono: View {
     @EnvironmentObject var enlace: EnlaceTelefono
     @Environment(\.scenePhase) private var fase
+    @ObservedObject private var vigia = VigiaMovil.shared
     // (Pruebas del simulador: la vista previa de la Live Activity.)
     @State private var previa = UserDefaults.standard.bool(forKey: "pruebaVistas")
+    // (29/12/2026) Los hilos o lo de siempre (la dirección y el reloj); sin dirección, lo de siempre.
+    @State private var pestana = (UserDefaults.standard.string(forKey: Lilac.claveDireccion) ?? "").isEmpty ? "reloj" : "hilos"
 
     var body: some View {
         NavigationStack {
-            // (28/12/2026) Arriba, yo en pequeño y la ventana flotante (Flotante.swift); debajo, lo de siempre.
+            // (28/12/2026) Arriba, yo en pequeño y la ventana flotante (Flotante.swift); debajo, mis hilos o lo de
+            // siempre. (Todo en la misma pantalla: la capa de la ventana tiene que seguir a la vista para poder flotar.)
             VStack(spacing: 0) {
                 TarjetaFlotante()
-                formulario
+                Picker("Qué ver", selection: $pestana) {
+                    let n = (vigia.estado?.reloj?.preguntas ?? []).count
+                    Text(n > 0 ? "Hilos · \(n)" : "Hilos").tag("hilos")
+                    Text("Dirección y reloj").tag("reloj")
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
+                .padding(.vertical, 6)
+                if pestana == "hilos" { VistaHilosMovil() } else { formulario }
             }
-            .navigationTitle("Lilac en el reloj")
+            .navigationTitle("Lilac")
             .navigationBarTitleDisplayMode(.inline)
         }
         .onAppear {

@@ -60,7 +60,9 @@ El código no lleva direcciones, claves ni datos personales: la dirección se es
 | --- | --- |
 | `Watch/` | App del reloj (SwiftUI):<br>• `Enlace`: estado, paquete, dictado y voz<br>• `Almacen`: paquetes guardados<br>• `AvatarVisto`: el avatar que se ve y su foto quieta<br>• `Animador`: qué movimiento toca y en qué punto<br>• `Figura3D`: el gemelo 3D (SceneKit)<br>• `Voz`: su voz por el altavoz<br>• `Medidor`: fluidez y batería<br>• `Orbe`: espera |
 | `Complicacion/` | Complicación (WidgetKit) con la cara del avatar |
-| `iOS/` | App del iPhone: dirección y puente con el reloj (WatchConnectivity) |
+| `iOS/` | App del iPhone:<br>• dirección y puente con el reloj (WatchConnectivity)<br>• `Flotante`: yo en 3D en una ventana flotante (imagen en imagen), con lo grabado si iOS no deja la GPU fuera de la app<br>• `FiguraMovil`, `AnimadorMovil`, `AlmacenMovil`: el 3D, los movimientos y los paquetes en el iPhone<br>• `VigiaMovil`: el estado cada 2 s<br>• `ActividadMovil`: la Live Activity |
+| `iOS/Compartido/` | Lo que comparten la app y la extensión de la isla: datos de la Live Activity, sus vistas y el «Sí/No» (LiveActivityIntent) |
+| `Actividad/` | Extensión de widgets del iPhone: la Live Activity en la isla dinámica, la pantalla bloqueada y StandBy |
 | `Comun/` | Estado de Lilac (`/m/estado`) y formato del paquete |
 | `herramientas/paquete-demo.py` | Paquete de prueba dibujado (con un muñeco 3D), para el simulador |
 | `project.yml` | Proyecto (XcodeGen) |

@@ -105,6 +105,15 @@ jobs:
           xcrun simctl spawn "$U" defaults write "$ID" gestoPrueba sonrisa
           xcrun simctl launch "$U" "$ID"
           sleep 5; foto 3d-gesto
+          xcrun simctl terminate "$U" "$ID" || true
+          # 4. El gesto sin piel (como un busto: la malla colgada de su hueso).
+          xcrun simctl spawn "$U" defaults write "$ID" sinPiel -bool true
+          xcrun simctl launch "$U" "$ID"
+          sleep 5; foto 3d-gesto-sinpiel
+          xcrun simctl terminate "$U" "$ID" || true
+          xcrun simctl spawn "$U" defaults delete "$ID" gestoPrueba || true
+          xcrun simctl launch "$U" "$ID"
+          sleep 5; foto 3d-sinpiel
           xcrun simctl spawn "$U" log show --last 4m --style compact --predicate 'process == "LilacRelojWatch"' > capturas/registro.txt 2>&1 || true
           tail -40 capturas/registro.txt || true
           ls -la capturas

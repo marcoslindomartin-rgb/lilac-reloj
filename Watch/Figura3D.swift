@@ -183,9 +183,7 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
                 mo.targets = objetivos
                 mo.calculationMode = .normalized
                 mo.weights = objetivos.map { _ in NSNumber(value: 0) }
-                malla.morpher = mo
                 morfador = mo
-                NSLog("LilacReloj: gestos %@", morfos.keys.sorted().joined(separator: ","))
             }
         }
 
@@ -198,13 +196,24 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
             let indices = SCNGeometrySource(data: ji, semantic: .boneIndices, vectorCount: V, usesFloatComponents: false, componentsPerVector: 4, bytesPerComponent: 2, dataOffset: 0, dataStride: 8)
             let pesos = SCNGeometrySource(data: jw, semantic: .boneWeights, vectorCount: V, usesFloatComponents: true, componentsPerVector: 4, bytesPerComponent: 4, dataOffset: 0, dataStride: 16)
             let ident = [NSValue](repeating: NSValue(scnMatrix4: SCNMatrix4Identity), count: B)
-            let piel = SCNSkinner(baseGeometry: geo, bones: huesos, boneInverseBindTransforms: ident, boneWeights: pesos, boneIndices: indices)
-            malla.skinner = piel
-            piel.skeleton = figura
+            // (28/12/2026) Un busto (un solo hueso, toda la malla con él): sin piel, la malla colgada de su hueso. La piel
+            // hecha en código tapaba las formas de los gestos (en el simulador no se veían). «sinPiel»: lo mismo, para probar.
+            if B == 1 || UserDefaults.standard.bool(forKey: "sinPiel") {
+                if B == 1 { malla.removeFromParentNode(); huesos[0].addChildNode(malla) }
+            } else {
+                let piel = SCNSkinner(baseGeometry: geo, bones: huesos, boneInverseBindTransforms: ident, boneWeights: pesos, boneIndices: indices)
+                malla.skinner = piel
+                piel.skeleton = figura
+            }
             encuadrar(pos: pos, ji: ji, jw: jw, V: V)
         } else if info.bb.count == 6 {
             centro = simd_float3((info.bb[0] + info.bb[3]) / 2, (info.bb[1] + info.bb[4]) / 2, (info.bb[2] + info.bb[5]) / 2)
             alto = max(0.1, info.bb[4] - info.bb[1])
+        }
+        // (Las formas, después de la piel: con ella, SceneKit las pone antes de deformarla con los huesos.)
+        if let mo = morfador {
+            malla.morpher = mo
+            NSLog("LilacReloj: gestos %@ (%@)", morfos.keys.sorted().joined(separator: ","), malla.skinner == nil ? "sin piel" : "con piel")
         }
         escena.rootNode.addChildNode(figura)
         montarLuzYCamara()

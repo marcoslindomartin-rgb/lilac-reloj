@@ -9,7 +9,7 @@ on:
   push:
   workflow_dispatch:
 concurrency:
-  group: compilar
+  group: compilar-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   ipa:

@@ -1,5 +1,6 @@
-// La pantalla: yo en 3D (el avatar que tengas puesto en el PC, haciendo lo mismo que allí), encima la hora y
-// la fecha, y debajo lo que hago o lo que digo. Con el dedo me giras del todo, en cualquier dirección; la
+// La pantalla: yo en 3D (el avatar que tengas puesto en el PC, haciendo lo mismo que allí), en toda la pantalla
+// (la hora ya la pone watchOS arriba a la derecha; la mía grande sobraba, Marcos 28/12), y debajo lo que hago o lo
+// que digo. Con el dedo me giras del todo, en cualquier dirección; la
 // corona me acerca o me aleja. Tocarme: saludo. Mantener pulsado: ajustes. Mientras llega mi 3D, mi foto quieta.
 // (El modo de fotos está guardado en la rama «con-fotos».)
 //   Con la muñeca bajada la pantalla se queda negra (apagada) o, si lo eliges, solo con la hora tenue; al
@@ -36,8 +37,8 @@ struct VistaPrincipal: View {
     @State private var fraseWidget = ""
     @State private var cuandoWidget = Date.distantPast
     @State private var cuandoBateria = Date.distantPast
-
-    private static let lila = Color(red: 0.78, green: 0.66, blue: 1.0)
+    @State private var bateria: Float = -1
+    @State private var cargando = false
 
     var body: some View {
         ZStack {
@@ -45,17 +46,38 @@ struct VistaPrincipal: View {
             if atenuada {
                 if bajada == "hora" { horaTenue }
             } else {
-                // Yo, en toda la pantalla; encima, transparentes, la hora y la fecha («la hora no debe
-                // impedir que se vea por detrás el avatar») y, sobre mis pies, lo que hago o lo que digo.
+                // Yo, en toda la pantalla, y sobre mis pies lo que hago o lo que digo.
                 contenido
                     .allowsHitTesting(false)
                 VStack(spacing: 0) {
-                    cabecera
                     Spacer()
                     // (A los dos lados, sitio para el micro: lo de abajo no pasa por debajo de él.)
                     // (Se redibuja cada medio segundo: «Enviado a…» y los subtítulos se quitan a su hora, aunque no llegue
                     // un estado nuevo.)
                     TimelineView(.periodic(from: .now, by: 0.5)) { _ in pie }.padding(.horizontal, 34).padding(.bottom, 2)
+                }
+                .allowsHitTesting(false)
+                // Arriba, pequeño (Marcos 28/12): el día y la fecha a la izquierda, a la altura de la hora de watchOS, y
+                // la batería debajo de esa hora.
+                VStack(spacing: 0) {
+                    HStack(alignment: .top) {
+                        TimelineView(.everyMinute) { ctx in
+                            Text(ctx.date, format: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
+                        }
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .shadow(color: .black, radius: 2)
+                        Spacer()
+                    }
+                    .padding(.leading, 16)
+                    .padding(.top, 10)
+                    Spacer()
+                }
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+                VStack(spacing: 0) {
+                    HStack { Spacer(); bateriaVista }.padding(.trailing, 10)
+                    Spacer()
                 }
                 .allowsHitTesting(false)
             }
@@ -225,6 +247,7 @@ struct VistaPrincipal: View {
             dev.isBatteryMonitoringEnabled = true
             let l = dev.batteryLevel, carga = dev.batteryState == .charging || dev.batteryState == .full
             let nuevo = carga || l < 0 ? 30 : l < 0.1 ? 15 : l < 0.2 ? 20 : 30
+            bateria = l; cargando = carga
             if nuevo != fps { fps = nuevo }
         }
     }
@@ -249,27 +272,16 @@ struct VistaPrincipal: View {
 
     // MARK: La hora y lo de debajo
 
-    private var cabecera: some View {
-        // (Compacta: la hora grande y, a su lado, el día y la fecha; algo transparente y con sombra, para leerse
-        // encima de mí sin taparme.)
-        TimelineView(.everyMinute) { ctx in
-            HStack(alignment: .center, spacing: 6) {
-                Text(ctx.date, format: .dateTime.hour().minute())
-                    .font(.system(size: 34, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(VistaPrincipal.lila)
-                VStack(alignment: .leading, spacing: -1) {
-                    Text(ctx.date, format: .dateTime.weekday(.wide))
-                    Text(ctx.date, format: .dateTime.day().month(.abbreviated))
-                }
-                .font(.system(size: 12, weight: .medium, design: .rounded))
-                .foregroundStyle(.white.opacity(0.75))
+    /// La batería del reloj, con su icono (naranja por debajo del 20 %; con un rayo si carga). Se mira cada minuto.
+    @ViewBuilder private var bateriaVista: some View {
+        if bateria >= 0 {
+            HStack(spacing: 3) {
+                Image(systemName: cargando ? "battery.100percent.bolt" : bateria < 0.2 ? "battery.25percent" : bateria < 0.5 ? "battery.50percent" : bateria < 0.8 ? "battery.75percent" : "battery.100percent")
+                Text("\(Int((bateria * 100).rounded())) %")
             }
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            .shadow(color: .black, radius: 3)
-            .shadow(color: .black.opacity(0.8), radius: 1)
-            .opacity(0.88)
+            .font(.system(size: 12, weight: .medium, design: .rounded))
+            .foregroundStyle(bateria < 0.2 && !cargando ? Color.orange : Color.white.opacity(0.8))
+            .shadow(color: .black, radius: 2)
         }
     }
 

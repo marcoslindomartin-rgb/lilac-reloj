@@ -120,6 +120,8 @@ struct VistaPrincipal: View {
         // Tocarme: en la cara, me sorprendo, sonrío y te miro; en el resto, saludo.
         .onTapGesture { p in
             guard let f = figura else { return }
+            // (Un toque corto en la muñeca: te he notado.)
+            WKInterfaceDevice.current().play(.click)
             if tam.width > 0, f.tocado(p.x / tam.width, p.y / tam.height) { return }
             animador.tocar(f); f.gesto("sonrisa", durante: 2.2)
         }

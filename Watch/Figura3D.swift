@@ -142,6 +142,8 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
     private var miradaDedo: (objetivo: simd_float2, hasta: Date)?
     private var caraEnPantalla: CGPoint?
     private var baseCara: simd_float4x4?
+    /// Cuándo asentí (al tocarme la cara): un sí con la cabeza de 0,7 s.
+    private var asentirDesde: Date?
     private var vocalesDe = ""
     private var vocales: [Character] = []
 
@@ -320,12 +322,17 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
 
     /// Me has tocado en (x, y), en fracciones de la pantalla. Si es en la cara: me sorprendo, sonrío y te miro
     /// ahí; si no, nada (la vista saluda). Devuelve si fue en la cara.
+    /// (28/12/2026, Marcos: «si toco la pantalla no reacciona el avatar».) Siempre te miro adonde tocas; en la cara,
+    /// además asiento y, si tengo gestos, me sorprendo y sonrío. Devuelve si fue en la cara con gestos (si no, la
+    /// vista saluda con el movimiento de saludo).
     func tocado(_ x: CGFloat, _ y: CGFloat) -> Bool {
         candado.lock(); defer { candado.unlock() }
-        guard let c = caraEnPantalla, hypot(c.x - x, (c.y - y) * 1.2) < 0.2 else { return false }
+        miradaDedo = (simd_float2(Float(x - 0.5) * 0.9, Float(y - 0.45) * 0.6), Date().addingTimeInterval(2.5))
+        guard let c = caraEnPantalla, hypot(c.x - x, (c.y - y) * 1.2) < 0.22 else { return false }
+        asentirDesde = Date()
+        guard !morfos.isEmpty else { return false }
         gestoPedido = ("sorpresa", Date().addingTimeInterval(0.8))
         gestoTras = ("sonrisa", 1.8)
-        miradaDedo = (simd_float2(Float(x - 0.5) * 0.7, Float(y - 0.45) * 0.5), Date().addingTimeInterval(2.5))
         return true
     }
 
@@ -457,11 +464,17 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
         if colocado || baseCara == nil { baseCara = nodo.simdTransform } else if let b = baseCara { nodo.simdTransform = b }
         let m = Muneca.shared.mirada()
         let objetivo = dedo ?? simd_float2(m.yaw, m.pitch) * (huesos.count == 1 ? 1 : 0.6)
+        candado.lock(); let asiento = asentirDesde; candado.unlock()
+        var asienta: Float = 0
+        if let a = asiento {
+            let t = Date().timeIntervalSince(a) / 0.7
+            if t < 1 { asienta = Float(sin(t * .pi * 2)) * 0.14 } else { candado.lock(); asentirDesde = nil; candado.unlock() }
+        }
         miradaAhora += (objetivo - miradaAhora) * 0.1
         let pivote = nodo.simdTransform * simd_float4(pivoteCara, 1)
         let p = simd_float3(pivote.x, pivote.y, pivote.z)
-        if abs(miradaAhora.x) + abs(miradaAhora.y) > 0.002 {
-            let q = simd_quatf(angle: miradaAhora.x, axis: simd_float3(0, 1, 0)) * simd_quatf(angle: miradaAhora.y, axis: simd_float3(1, 0, 0))
+        if abs(miradaAhora.x) + abs(miradaAhora.y) + abs(asienta) > 0.002 {
+            let q = simd_quatf(angle: miradaAhora.x, axis: simd_float3(0, 1, 0)) * simd_quatf(angle: miradaAhora.y + asienta, axis: simd_float3(1, 0, 0))
             nodo.simdTransform = simd_float4x4(translation: p) * simd_float4x4(q) * simd_float4x4(translation: -p) * nodo.simdTransform
         }
         // (En fracciones de la vista, con la proyección de la cámara para su tamaño: así cuadra con dónde tocas, sin

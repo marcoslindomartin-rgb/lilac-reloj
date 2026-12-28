@@ -9,6 +9,8 @@
 import SceneKit
 import SwiftUI
 import UIKit
+import WatchKit
+import WidgetKit
 
 struct VistaPrincipal: View {
     @EnvironmentObject var enlace: Enlace
@@ -23,6 +25,17 @@ struct VistaPrincipal: View {
     // El dedo y la corona.
     @State private var arrastre: CGSize = .zero
     @State private var zoom: Double = 1
+    // (28/12/2026) El resumen (botón de abajo a la izquierda), el tamaño de la pantalla (para saber dónde tocas), los
+    // fotogramas por segundo según la batería, y lo ya visto (para vibrar solo con lo nuevo).
+    @State private var resumen = false
+    @State private var tam: CGSize = .zero
+    @State private var fps = 30
+    @State private var ultimaCara: Double = 0
+    @State private var preguntasVistas: Set<String>?
+    @State private var tareasVistas: Int?
+    @State private var fraseWidget = ""
+    @State private var cuandoWidget = Date.distantPast
+    @State private var cuandoBateria = Date.distantPast
 
     private static let lila = Color(red: 0.78, green: 0.66, blue: 1.0)
 
@@ -45,6 +58,24 @@ struct VistaPrincipal: View {
                 .allowsHitTesting(false)
             }
         }
+        .overlay(alignment: .bottomLeading) {
+            if !atenuada {
+                // El resumen: qué hago, el día y mis preguntas (con cuántas esperan).
+                Button { resumen = true } label: {
+                    Image(systemName: "list.bullet")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 34, height: 34)
+                        .background(Circle().fill(Color(red: 0.3, green: 0.22, blue: 0.6)))
+                        .overlay(alignment: .topTrailing) {
+                            let n = (enlace.estado?.reloj?.preguntas ?? []).count
+                            if n > 0 { Text("\(n)").font(.system(size: 10, weight: .bold)).padding(3).background(Circle().fill(.orange)) }
+                        }
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 2)
+            }
+        }
         .overlay(alignment: .bottomTrailing) {
             if !atenuada {
                 TextFieldLink(prompt: Text("Dime…")) {
@@ -61,7 +92,13 @@ struct VistaPrincipal: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture { if let f = figura { animador.tocar(f); f.gesto("sonrisa", durante: 2.2) } }
+        .background(GeometryReader { g in Color.clear.onAppear { tam = g.size }.onChange(of: g.size) { _, s in tam = s } })
+        // Tocarme: en la cara, me sorprendo, sonrío y te miro; en el resto, saludo.
+        .onTapGesture { p in
+            guard let f = figura else { return }
+            if tam.width > 0, f.tocado(p.x / tam.width, p.y / tam.height) { return }
+            animador.tocar(f); f.gesto("sonrisa", durante: 2.2)
+        }
         .onLongPressGesture { ajustes = true }
         .simultaneousGesture(dedo)
         .focusable(!atenuada)
@@ -69,11 +106,13 @@ struct VistaPrincipal: View {
         .focusEffectDisabled()
         .onChange(of: zoom) { _, z in figura?.ponerZoom(Float(z)) }
         .sheet(isPresented: $ajustes) { VistaAjustesReloj(tris: figura?.tris).environmentObject(enlace) }
-        .onChange(of: fase) { _, nueva in if nueva == .active { alVolver() } else { VozReloj.shared.callar() } }
+        .sheet(isPresented: $resumen) { VistaResumen().environmentObject(enlace) }
+        .onChange(of: fase) { _, nueva in if nueva == .active { alVolver() } else { VozReloj.shared.callar(); Muneca.shared.apagar() } }
         .onChange(of: atenuada) { antes, ahora in
             if antes && !ahora { alVolver() }
-            if ahora { VozReloj.shared.callar() }
+            if ahora { VozReloj.shared.callar(); Muneca.shared.apagar() }
         }
+        .onAppear { Muneca.shared.encender() }
         .task(id: claveFigura) { cargarFigura() }
         .task(id: atenuada) {
             // Cada segundo mientras me ves (para ir a la vez que el PC); con la muñeca bajada, cada minuto.
@@ -81,6 +120,7 @@ struct VistaPrincipal: View {
                 // (Con mi voz puesta y viéndome: el PC lo sabe, y calla si no lo estás usando.)
                 enlace.oye = !atenuada && fase == .active && VozReloj.shared.activa
                 await enlace.actualizar()
+                novedades()
                 if let v = enlace.visto {
                     if avatarAnimado != v.avatar { avatarAnimado = v.avatar; animador = Animador() }
                     figura?.animador = animador
@@ -99,7 +139,7 @@ struct VistaPrincipal: View {
 
     @ViewBuilder private var contenido: some View {
         if let fig = figura {
-            SceneView(scene: fig.escena, pointOfView: fig.camara, options: [.rendersContinuously], preferredFramesPerSecond: 30, antialiasingMode: .multisampling2X, delegate: fig)
+            SceneView(scene: fig.escena, pointOfView: fig.camara, options: [.rendersContinuously], preferredFramesPerSecond: fps, antialiasingMode: fps < 30 ? .none : .multisampling2X, delegate: fig)
                 .ignoresSafeArea()
         } else if let q = enlace.visto?.quieta {
             // (Mientras llega mi 3D: mi foto quieta.)
@@ -134,7 +174,48 @@ struct VistaPrincipal: View {
 
     private func alVolver() {
         Medidor.shared.reanudar()
+        Muneca.shared.encender()
         if let f = figura { animador.alVolver(f); f.gesto("sonrisa", durante: 1.8) }
+        // El saludo de la mañana: la primera vez que me miras cada día, desde las 6 (lo dice Lilac con mi voz).
+        let d = Calendar.current.dateComponents([.year, .month, .day, .hour], from: Date())
+        let hoy = "\(d.year ?? 0)-\(d.month ?? 0)-\(d.day ?? 0)"
+        if (d.hour ?? 0) >= 6, UserDefaults.standard.string(forKey: "saludoDia") != hoy, VozReloj.shared.activa {
+            UserDefaults.standard.set(hoy, forKey: "saludoDia")
+            Task { await enlace.saludo() }
+        }
+    }
+
+    /// Lo nuevo de cada estado: la cara que pongo por lo que pasa en el PC, si pienso, una vibración si hay una
+    /// pregunta mía nueva (o termino algo), mi estado para el widget, y menos fotogramas con poca batería.
+    private func novedades() {
+        let r = enlace.estado?.reloj
+        if let c = r?.cara, c.id != ultimaCara { ultimaCara = c.id; figura?.caraDelPC(c.nombre) }
+        figura?.pensando = r?.pensando ?? false
+        if let ps = r?.preguntas {
+            let ids = Set(ps.map { $0.id })
+            if let antes = preguntasVistas, !ids.subtracting(antes).isEmpty, !atenuada { WKInterfaceDevice.current().play(.notification) }
+            preguntasVistas = ids
+        }
+        if let t = r?.resumen?.tareas {
+            if let antes = tareasVistas, t > antes, !atenuada { WKInterfaceDevice.current().play(.success) }
+            tareasVistas = t
+        }
+        // (El widget: mi estado en el grupo de apps; se le avisa como mucho cada 10 minutos.)
+        let f = Lilac.frase(enlace.estado)
+        if f != fraseWidget, Date().timeIntervalSince(cuandoWidget) > 600 {
+            fraseWidget = f; cuandoWidget = Date()
+            UserDefaults(suiteName: "group.com.lilac.reloj")?.set(f, forKey: "frase")
+            WidgetCenter.shared.reloadTimelines(ofKind: "LilacCara")
+        }
+        // (Batería: con poca, menos fotogramas; cargando, los de siempre. Se mira cada minuto.)
+        if Date().timeIntervalSince(cuandoBateria) > 60 {
+            cuandoBateria = Date()
+            let dev = WKInterfaceDevice.current()
+            dev.isBatteryMonitoringEnabled = true
+            let l = dev.batteryLevel, carga = dev.batteryState == .charging || dev.batteryState == .full
+            let nuevo = carga || l < 0 ? 30 : l < 0.1 ? 15 : l < 0.2 ? 20 : 30
+            if nuevo != fps { fps = nuevo }
+        }
     }
 
     private var claveFigura: String {
@@ -194,14 +275,15 @@ struct VistaPrincipal: View {
     /// Debajo: adónde fue lo que me dictaste (unos segundos), lo que digo (mientras lo digo) o lo que hago.
     @ViewBuilder private var pie: some View {
         if let dc = enlace.dictado, Date().timeIntervalSince(dc.cuando) < 6 {
-            Text(dc.resultado.map { "Enviado a \($0.a)" } ?? "No he podido enviarlo")
+            Text(dc.resultado?.a.map { "Enviado a \($0)" } ?? (dc.resultado?.error == "chat" ? "No encuentro ese chat" : "No he podido enviarlo"))
                 .font(.footnote)
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
                 .background(Color(red: 0.25, green: 0.17, blue: 0.5).opacity(0.85), in: Capsule())
-        } else if let d = enlace.estado?.reloj?.dice?.texto, !d.isEmpty {
+        } else if let d = VozReloj.shared.habla().texto ?? enlace.estado?.reloj?.dice?.texto, !d.isEmpty {
+            // (Los subtítulos: la frase que suena aquí; si no, la que digo en el PC.)
             Text(d)
                 .font(.footnote)
                 .lineLimit(3)
@@ -209,6 +291,11 @@ struct VistaPrincipal: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
                 .background(Color.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 10))
+        } else if enlace.estado == nil, figura != nil {
+            // (Sin el PC sigo aquí con lo último que traje: solo un aviso pequeño.)
+            Label("Sin PC", systemImage: "wifi.slash")
+                .font(.caption2)
+                .foregroundStyle(.white.opacity(0.55))
         } else {
             Text(Lilac.frase(enlace.estado))
                 .font(.footnote)

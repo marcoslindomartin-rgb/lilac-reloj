@@ -57,6 +57,18 @@ struct InfoL3D: Decodable {
     let uvArriba: Bool?
     /// Mis gestos (versión 8): nombre → cuántos puntos mueve (partes g_<nombre>_i y g_<nombre>_d).
     let gestos: [String: Int]?
+    /// Los nombres de mis huesos (para encontrar la cabeza).
+    let nombres: [String]?
+    /// Mi boca (versión 9): centro, ejes (derecha, arriba, delante) y medio ancho, en el espacio de la malla.
+    let boca: BocaL3D?
+}
+
+struct BocaL3D: Decodable {
+    let c: [Float]
+    let u: [Float]
+    let v: [Float]
+    let f: [Float]
+    let w: Float
 }
 
 final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
@@ -98,6 +110,20 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
     private var gestoPedido: (nombre: String, hasta: Date)?
     private var tonoUltimo: String?
     private var tonoHasta = Date.distantPast
+    /// El gesto que viene después del pedido (al tocarme la cara: sorpresa y luego sonrisa).
+    private var gestoTras: (nombre: String, durante: Double)?
+    /// Si estoy pensando en el PC (una duda leve en la cara mientras no hablo). Lo pone la vista.
+    var pensando = false
+    // Mirarte (28/12/2026): sigo la inclinación de tu muñeca y miro adonde tocas. La cabeza: el nodo del busto o
+    // el hueso de la cabeza; su punto de giro, la boca (o el centro de la cara).
+    private var nodoCara: SCNNode?
+    private var pivoteCara = simd_float3(0, 0, 0)
+    private var miradaAhora = simd_float2(0, 0)
+    private var miradaDedo: (objetivo: simd_float2, hasta: Date)?
+    private var caraEnPantalla: CGPoint?
+    private var baseCara: simd_float4x4?
+    private var vocalesDe = ""
+    private var vocales: [Character] = []
 
     init?(avatar: String, indice: IndicePaquete) {
         guard let f = indice.figura else { return nil }
@@ -210,6 +236,28 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
             centro = simd_float3((info.bb[0] + info.bb[3]) / 2, (info.bb[1] + info.bb[4]) / 2, (info.bb[2] + info.bb[5]) / 2)
             alto = max(0.1, info.bb[4] - info.bb[1])
         }
+        // La cara: en un busto, su único hueso; en un cuerpo, el hueso de la cabeza. Su punto, la boca si la sé.
+        if huesos.count == 1 { nodoCara = huesos[0] }
+        else if let ns = info.nombres, let k = ns.firstIndex(where: { let n = $0.lowercased(); return n.hasSuffix("head") || n.hasSuffix("cabeza") }), k < huesos.count { nodoCara = huesos[k] }
+        if let b = info.boca, b.c.count == 3 {
+            pivoteCara = simd_float3(b.c[0], b.c[1], b.c[2])
+            // El interior de mi boca: un óvalo oscuro tras los labios (al abrirla no se ve el hueco ni el otro lado).
+            if b.u.count == 3, b.v.count == 3, b.f.count == 3, b.w > 0, let padre = nodoCara ?? (huesos.isEmpty ? figura : nil) {
+                let u = simd_normalize(simd_float3(b.u[0], b.u[1], b.u[2])), v = simd_normalize(simd_float3(b.v[0], b.v[1], b.v[2])), f = simd_normalize(simd_float3(b.f[0], b.f[1], b.f[2]))
+                let esfera = SCNSphere(radius: 1)
+                esfera.segmentCount = 16
+                let m = SCNMaterial()
+                m.lightingModel = .constant
+                m.diffuse.contents = UIColor(red: 0.06, green: 0.015, blue: 0.02, alpha: 1)
+                esfera.materials = [m]
+                let interior = SCNNode(geometry: esfera)
+                let c = pivoteCara - f * (0.5 * b.w)
+                interior.simdTransform = simd_float4x4(columns: (simd_float4(u * (0.7 * b.w), 0), simd_float4(v * (0.3 * b.w), 0), simd_float4(f * (0.3 * b.w), 0), simd_float4(c, 1)))
+                padre.addChildNode(interior)
+            }
+        } else if info.bb.count == 6 {
+            pivoteCara = simd_float3((info.bb[0] + info.bb[3]) / 2, info.bb[1] + (info.bb[4] - info.bb[1]) * 0.78, (info.bb[2] + info.bb[5]) / 2)
+        }
         // (Las formas, después de la piel: con ella, SceneKit las pone antes de deformarla con los huesos.)
         if let mo = morfador {
             malla.morpher = mo
@@ -243,6 +291,20 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
     func soltar() {
         candado.lock(); tocando = false; soltado = Date(); candado.unlock()
     }
+
+    /// Me has tocado en (x, y), en fracciones de la pantalla. Si es en la cara: me sorprendo, sonrío y te miro
+    /// ahí; si no, nada (la vista saluda). Devuelve si fue en la cara.
+    func tocado(_ x: CGFloat, _ y: CGFloat) -> Bool {
+        candado.lock(); defer { candado.unlock() }
+        guard let c = caraEnPantalla, hypot(c.x - x, (c.y - y) * 1.2) < 0.2 else { return false }
+        gestoPedido = ("sorpresa", Date().addingTimeInterval(0.8))
+        gestoTras = ("sonrisa", 1.8)
+        miradaDedo = (simd_float2(Float(x - 0.5) * 0.7, Float(y - 0.45) * 0.5), Date().addingTimeInterval(2.5))
+        return true
+    }
+
+    /// La cara que pongo por lo que pasa en el PC (sonrisa al terminar, duda al preguntar, triste si falla…).
+    func caraDelPC(_ nombre: String) { gesto(nombre, durante: 3) }
 
     /// Un gesto un rato (sonrisa al tocarme o al volver): si lo tengo.
     func gesto(_ nombre: String, durante s: Double) {
@@ -285,7 +347,9 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
         }
         let g = giro, z = zoom
         let an = animador, pc = sigoAlPC
+        if let p = gestoPedido, ahora > p.hasta, let s = gestoTras { gestoPedido = (s.nombre, ahora.addingTimeInterval(s.durante)); gestoTras = nil }
         let pedido = gestoPedido
+        let dedoMira = miradaDedo.flatMap { ahora < $0.hasta ? $0.objetivo : nil }
         candado.unlock()
         orbita.simdOrientation = g
         // (La cámara, un poco por debajo de mi centro y mirando al frente: en toda la pantalla, con la hora encima,
@@ -298,9 +362,13 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
             let t = Float(time)
             figura.simdOrientation = simd_quatf(angle: 0.07 * sin(t * 0.45), axis: simd_float3(0, 1, 0))
             figura.simdScale = simd_float3(repeating: 1 + 0.006 * sin(t * 1.3))
-        } else if let an, let p = an.posicion(ahora, rep: self, sigoAlPC: pc), let lrh = pista(p.clip) {
-            colocar(lrh, p.x, bucle: indice.clip(p.clip)?.bucle ?? false)
         }
+        var colocado = false
+        if !huesos.isEmpty, let an, let p = an.posicion(ahora, rep: self, sigoAlPC: pc), let lrh = pista(p.clip) {
+            colocar(lrh, p.x, bucle: indice.clip(p.clip)?.bucle ?? false)
+            colocado = true
+        }
+        mirar(dedoMira, renderer, colocado: colocado)
         Medidor.shared.cuadro()
     }
 
@@ -331,7 +399,18 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
         var meta: [String: Float] = [:]
         if let t = tonoUltimo { meta[t] = 0.7 }
         if let p = pedido, ahora < p.hasta { meta[p.nombre] = max(meta[p.nombre] ?? 0, 0.85) }
-        meta["boca"] = min(1, h.nivel * 1.15)
+        if pensando, !h.sonando { meta["duda"] = max(meta["duda"] ?? 0, 0.3) }
+        // La boca con mi voz y, si las tengo, las vocales de la frase por donde va (O y U redondas, E e I estiradas).
+        let n = min(1, h.nivel * 1.15)
+        var abre: Float = 1
+        if h.sonando, let t = h.texto, !t.isEmpty, morfos["o"] != nil || morfos["e"] != nil {
+            if t != vocalesDe { vocalesDe = t; vocales = Array(t.lowercased().folding(options: .diacriticInsensitive, locale: nil).filter { "aeiou".contains($0) }) }
+            if !vocales.isEmpty {
+                let v = vocales[min(vocales.count - 1, max(0, Int(h.progreso * Double(vocales.count))))]
+                if v == "o" || v == "u" { meta["o"] = n * 0.9; abre = 0.55 } else if v == "e" || v == "i" { meta["e"] = n * 0.8; abre = 0.55 }
+            }
+        }
+        meta["boca"] = n * abre
         for (nombre, i) in morfos {
             let m = meta[nombre] ?? 0, a = pesos[nombre] ?? 0
             let k: Float = nombre == "boca" ? (m > a ? 0.55 : 0.3) : 0.08
@@ -341,6 +420,30 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
                 // (Una vez, al pasar de medio: para ver en el registro de la prueba que el gesto se pone.)
                 if a < 0.5, n >= 0.5 { NSLog("LilacReloj: gesto %@ a %.2f", nombre, Double(n)) }
             }
+        }
+    }
+
+    /// Giro la cara hacia ti: con la inclinación de tu muñeca (o hacia donde tocaste), suave, alrededor de mi boca.
+    /// En un cuerpo entero, algo menos. Y apunto dónde queda mi cara en la pantalla (para saber si me tocas ahí).
+    private func mirar(_ dedo: simd_float2?, _ r: SCNSceneRenderer, colocado: Bool) {
+        guard let nodo = nodoCara else { return }
+        // (Sin foto nueva este fotograma, desde la última colocación: el giro no se acumula.)
+        if colocado || baseCara == nil { baseCara = nodo.simdTransform } else if let b = baseCara { nodo.simdTransform = b }
+        let m = Muneca.shared.mirada()
+        let objetivo = dedo ?? simd_float2(m.yaw, m.pitch) * (huesos.count == 1 ? 1 : 0.6)
+        miradaAhora += (objetivo - miradaAhora) * 0.1
+        let pivote = nodo.simdTransform * simd_float4(pivoteCara, 1)
+        let p = simd_float3(pivote.x, pivote.y, pivote.z)
+        if abs(miradaAhora.x) + abs(miradaAhora.y) > 0.002 {
+            let q = simd_quatf(angle: miradaAhora.x, axis: simd_float3(0, 1, 0)) * simd_quatf(angle: miradaAhora.y, axis: simd_float3(1, 0, 0))
+            nodo.simdTransform = simd_float4x4(translation: p) * simd_float4x4(q) * simd_float4x4(translation: -p) * nodo.simdTransform
+        }
+        let w = (nodo.parent ?? figura).simdConvertPosition(p, to: nil)
+        let s = r.projectPoint(SCNVector3(w.x, w.y, w.z))
+        let vp = r.currentViewport
+        if vp.width > 0, vp.height > 0 {
+            let c = CGPoint(x: CGFloat(s.x) / vp.width, y: CGFloat(s.y) / vp.height)
+            candado.lock(); caraEnPantalla = c; candado.unlock()
         }
     }
 

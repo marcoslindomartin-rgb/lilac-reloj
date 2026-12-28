@@ -16,10 +16,17 @@ private func caras() -> [UIImage] {
 struct EntradaCara: TimelineEntry {
     let date: Date
     let imagen: UIImage?
+    /// Lo que hago (la app del reloj lo deja en el grupo de apps); sin él, «Contigo».
+    var frase: String = "Contigo"
+}
+
+private func frase() -> String {
+    let f = UserDefaults(suiteName: grupo)?.string(forKey: "frase") ?? ""
+    return f.isEmpty || f == "Sin conexión con el PC" ? "Contigo" : f
 }
 
 struct ProveedorCara: TimelineProvider {
-    func placeholder(in context: Context) -> EntradaCara { EntradaCara(date: Date(), imagen: caras().first) }
+    func placeholder(in context: Context) -> EntradaCara { EntradaCara(date: Date(), imagen: caras().first, frase: frase()) }
 
     func getSnapshot(in context: Context, completion: @escaping (EntradaCara) -> Void) {
         completion(placeholder(in: context))
@@ -30,7 +37,7 @@ struct ProveedorCara: TimelineProvider {
         let l = caras()
         let ahora = Date()
         let entradas = (0..<12).map { k in
-            EntradaCara(date: ahora.addingTimeInterval(Double(k) * 900), imagen: l.isEmpty ? nil : l[k % l.count])
+            EntradaCara(date: ahora.addingTimeInterval(Double(k) * 900), imagen: l.isEmpty ? nil : l[k % l.count], frase: frase())
         }
         completion(Timeline(entries: entradas, policy: .atEnd))
     }
@@ -62,7 +69,7 @@ struct VistaCara: View {
                 cara.frame(width: 40, height: 40).clipShape(Circle())
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Lilac").font(.headline)
-                    Text("Contigo").font(.caption2).foregroundStyle(.secondary)
+                    Text(entrada.frase).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer(minLength: 0)
             }

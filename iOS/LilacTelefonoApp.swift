@@ -209,10 +209,13 @@ final class EnlaceTelefono: NSObject, ObservableObject, WCSessionDelegate {
         case "texto":
             // Lo que dictaste en el reloj, a Lilac.
             guard let t = m["texto"] as? String else { contestar?([:]); return }
+            let chat = m["chat"] as? String
             Task {
-                let res = await Lilac.dictar(d, t)
+                let res = await Lilac.dictar(d, t, chat: chat)
                 contestar?(res.flatMap { try? JSONEncoder().encode($0) }.map { ["json": $0] as [String: Any] } ?? [:])
             }
+        case "saludo":
+            Task { let ok = await Lilac.saludo(d); contestar?(["ok": ok]) }
         default:
             contestar?([:])
         }

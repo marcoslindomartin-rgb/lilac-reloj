@@ -32,10 +32,37 @@ struct EstadoLilac: Codable, Equatable {
         let haciendo: Bool?
         let progreso: Double?
     }
+    /// La cara que pongo ahora por lo que pasa en el PC (termino, pregunto, falla algo, me dictas): una vez por id.
+    struct Cara: Codable, Equatable {
+        let nombre: String
+        let id: Double
+    }
+    /// Mi día: tareas terminadas, minutos, errores, en qué trabajo y cuántas preguntas mías esperan.
+    struct Resumen: Codable, Equatable {
+        let tareas: Int
+        let minutos: Int?
+        let errores: Int?
+        let haciendo: [String]?
+        let sinContestar: Int?
+    }
+    /// Una pregunta mía sin contestar: de qué chat, lo que pregunté y si se le puede contestar desde aquí.
+    struct Pregunta: Codable, Equatable, Identifiable {
+        let sid: String
+        let chat: String
+        let tipo: String?
+        let texto: String?
+        let at: Double
+        let responder: Bool?
+        var id: String { "\(sid)|\(Int(at))" }
+    }
     struct Reloj: Codable, Equatable {
         let mov: Mov?
         let dice: Dice?
         let paquete: Paquete?
+        let cara: Cara?
+        let pensando: Bool?
+        let resumen: Resumen?
+        let preguntas: [Pregunta]?
     }
     /// Una frase que he dicho (su audio, en /m/voz/<id>.wav): la lista de las últimas, solo para ti.
     struct Voz: Codable, Equatable {
@@ -55,7 +82,9 @@ struct EstadoLilac: Codable, Equatable {
 /// Lo que dictaste en el reloj, ya en el PC: lo que entendió y adónde fue (un chat, una orden…).
 struct Dictado: Codable, Equatable {
     let texto: String
-    let a: String
+    /// Adónde fue (nada si era para un chat que el PC no encuentra: entonces error = "chat").
+    let a: String?
+    let error: String?
 }
 
 enum Lilac {
@@ -109,8 +138,11 @@ enum Lilac {
     static func rutaVoz(_ id: Int) -> String { "/m/voz/\(id).wav" }
 
     /// Lo que has dictado, a Lilac (que lo lleva a tu chat como si lo hubieras dicho allí).
-    static func dictar(_ base: String, _ texto: String) async -> Dictado? {
-        guard let u = url(base, "/m/reloj/texto"), let cuerpo = try? JSONSerialization.data(withJSONObject: ["texto": texto]) else { return nil }
+    /// chat: la sesión de una de mis preguntas (la respuesta va a ese chat o a ninguno).
+    static func dictar(_ base: String, _ texto: String, chat: String? = nil) async -> Dictado? {
+        var j: [String: Any] = ["texto": texto]
+        if let chat, !chat.isEmpty { j["chat"] = chat }
+        guard let u = url(base, "/m/reloj/texto"), let cuerpo = try? JSONSerialization.data(withJSONObject: j) else { return nil }
         var r = URLRequest(url: u, timeoutInterval: 12)
         r.httpMethod = "POST"
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -118,6 +150,18 @@ enum Lilac {
         r.httpBody = cuerpo
         guard let res = try? await URLSession.shared.data(for: r), (res.1 as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return try? JSONDecoder().decode(Dictado.self, from: res.0)
+    }
+
+    /// El saludo de la mañana: Lilac lo dice (una vez al día) y su voz llega como las demás.
+    static func saludo(_ base: String) async -> Bool {
+        guard let u = url(base, "/m/reloj/saludo") else { return false }
+        var r = URLRequest(url: u, timeoutInterval: 10)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.setValue("1", forHTTPHeaderField: "x-lilac-reloj")
+        r.httpBody = Data("{}".utf8)
+        guard let res = try? await URLSession.shared.data(for: r) else { return false }
+        return (res.1 as? HTTPURLResponse)?.statusCode == 200
     }
 
     /// Lo que el reloj mide de sí mismo (fluidez, batería…), para que lo vea en el PC.

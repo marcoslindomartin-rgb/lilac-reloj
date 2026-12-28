@@ -192,15 +192,23 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
 
     /// Lo que has dictado, a Lilac: directo o por el iPhone. Luego te digo adónde fue.
     @MainActor
-    func dictar(_ texto: String) async {
+    func dictar(_ texto: String, chat: String? = nil) async {
         let t = texto.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         var res: Dictado?
-        if !direccion.isEmpty { res = await Lilac.dictar(direccion, t) }
-        if res == nil, let r = await mensaje(["pedir": "texto", "texto": t]), let d = r["json"] as? Data {
+        if !direccion.isEmpty { res = await Lilac.dictar(direccion, t, chat: chat) }
+        var m: [String: Any] = ["pedir": "texto", "texto": t]
+        if let chat { m["chat"] = chat }
+        if res == nil, let r = await mensaje(m), let d = r["json"] as? Data {
             res = try? JSONDecoder().decode(Dictado.self, from: d)
         }
         dictado = (res, Date())
+    }
+
+    /// El saludo de la mañana (Lilac decide si ya lo dijo hoy): directo o por el iPhone.
+    func saludo() async {
+        if !direccion.isEmpty, await Lilac.saludo(direccion) { return }
+        _ = await mensaje(["pedir": "saludo"])
     }
 
     // MARK: Lo que mido, al PC

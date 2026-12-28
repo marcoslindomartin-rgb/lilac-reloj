@@ -313,6 +313,12 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
         if let d = session.receivedApplicationContext["direccion"] as? String, !d.isEmpty { guardar(d) }
     }
 
+    /// La esfera que me manda el iPhone (transferCurrentComplicationUserInfo): a la complicación.
+    func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+        guard let f = userInfo["esfera"] as? [String: Any] else { return }
+        Esfera.poner(frase: f["frase"] as? String ?? "", preguntas: f["preguntas"] as? Int ?? 0, pregunta: f["pregunta"] as? String ?? "")
+    }
+
     func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
         if let d = applicationContext["direccion"] as? String, !d.isEmpty { guardar(d) }
     }

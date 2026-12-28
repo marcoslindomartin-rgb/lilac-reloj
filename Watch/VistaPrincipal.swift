@@ -36,8 +36,6 @@ struct VistaPrincipal: View {
     @State private var ultimaCara: Double = 0
     @State private var preguntasVistas: Set<String>?
     @State private var tareasVistas: Int?
-    @State private var fraseWidget = ""
-    @State private var cuandoWidget = Date.distantPast
     @State private var cuandoBateria = Date.distantPast
     @State private var bateria: Float = -1
     @State private var cargando = false
@@ -165,7 +163,7 @@ struct VistaPrincipal: View {
         // (Al bajar la muñeca sigo hablando hasta acabar; si me tapas con la mano, me callo. Fuera de la app, me callo.)
         .onChange(of: fase) { _, nueva in
             CajaNegra.shared.apunta(nueva == .active ? "activa" : nueva == .background ? "fondo" : "inactiva")
-            if nueva == .active { alVolver() } else if nueva == .background { VozReloj.shared.callar(); Muneca.shared.apagar() }
+            if nueva == .active { alVolver() } else if nueva == .background { VozReloj.shared.callar(); Muneca.shared.apagar(); Esfera.programar() }
         }
         .onChange(of: atenuada) { antes, ahora in
             CajaNegra.shared.apunta(ahora ? "muñeca bajada" : "muñeca arriba")
@@ -276,13 +274,8 @@ struct VistaPrincipal: View {
             if let antes = tareasVistas, t > antes, !atenuada { WKInterfaceDevice.current().play(.success) }
             tareasVistas = t
         }
-        // (El widget: mi estado en el grupo de apps; se le avisa como mucho cada 10 minutos.)
-        let f = Lilac.frase(enlace.estado)
-        if f != fraseWidget, Date().timeIntervalSince(cuandoWidget) > 600 {
-            fraseWidget = f; cuandoWidget = Date()
-            UserDefaults(suiteName: "group.com.lilac.reloj")?.set(f, forKey: "frase")
-            WidgetCenter.shared.reloadTimelines(ofKind: "LilacCara")
-        }
+        // (La complicación: lo que hago y mis preguntas, en el grupo de apps; ver Esfera.)
+        Esfera.actualizar(enlace.estado)
         // (Batería: con poca, menos fotogramas; cargando, los de siempre. Se mira cada minuto.)
         if Date().timeIntervalSince(cuandoBateria) > 60 {
             cuandoBateria = Date()

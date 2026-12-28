@@ -100,6 +100,14 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
     private var _sigoAlPC = false
     private var _pensando = false
     private var _tamVista: CGSize = .zero
+    private var _pequena = false
+    /// Con los hilos abiertos me hago pequeña y subo a la parte de arriba (sin dejar de moverme): la cámara se aleja
+    /// y baja, poco a poco.
+    var pequena: Bool {
+        get { candado.lock(); defer { candado.unlock() }; return _pequena }
+        set { candado.lock(); _pequena = newValue; candado.unlock() }
+    }
+    private var encoge: Float = 0
     var animador: Animador? {
         get { candado.lock(); defer { candado.unlock() }; return _animador }
         set { candado.lock(); _animador = newValue; candado.unlock() }
@@ -339,6 +347,13 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
     /// La cara que pongo por lo que pasa en el PC (sonrisa al terminar, duda al preguntar, triste si falla…).
     func caraDelPC(_ nombre: String) { gesto(nombre, durante: 3) }
 
+    /// Mirar a ese punto de la pantalla (fracciones) un rato: la tarjeta de la pregunta, el hilo que lees…
+    func mirarA(_ x: CGFloat, _ y: CGFloat, durante s: Double) {
+        candado.lock()
+        miradaDedo = (simd_float2(Float(x - 0.5) * 0.9, Float(y - 0.45) * 0.6), Date().addingTimeInterval(s))
+        candado.unlock()
+    }
+
     /// Un gesto un rato (sonrisa al tocarme o al volver): si lo tengo.
     func gesto(_ nombre: String, durante s: Double) {
         candado.lock(); gestoPedido = (nombre, Date().addingTimeInterval(s)); candado.unlock()
@@ -378,7 +393,7 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
         if !tocando, ahora.timeIntervalSince(soltado) > 10, 1 - abs(giro.real) > 1e-6 {
             giro = simd_slerp(giro, simd_quatf(angle: 0, axis: simd_float3(0, 1, 0)), 0.05)
         }
-        let g = giro, z = zoom
+        let g = giro, z = zoom, peq = _pequena
         let an = _animador, pc = _sigoAlPC
         if let p = gestoPedido, ahora > p.hasta, let s = gestoTras { gestoPedido = (s.nombre, ahora.addingTimeInterval(s.durante)); gestoTras = nil }
         let pedido = gestoPedido
@@ -387,7 +402,11 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
         orbita.simdOrientation = g
         // (La cámara, un poco por debajo de mi centro y mirando al frente: en toda la pantalla, con la hora encima,
         // y al girarme sigo en el mismo sitio.)
-        camara.simdPosition = simd_float3(0, -0.03 * alto / z, distancia / z)
+        encoge += ((peq ? 1 : 0) - encoge) * 0.12
+        let dz = distancia / z * (1 + 1.3 * encoge)
+        // (Subir: la mitad de lo que se ve a esa distancia, en lo alto: tan(12°) = alto·aire / distancia.)
+        let sube = encoge * 0.6 * dz * (alto * aire / max(distancia, 0.001))
+        camara.simdPosition = simd_float3(0, -0.03 * alto / z - sube, dz)
         parpadear(ahora)
         gesticular(ahora, pedido: pedido)
         if huesos.isEmpty {

@@ -118,6 +118,20 @@ jobs:
           xcrun simctl spawn "$U" defaults delete "$ID" gestoPrueba || true
           xcrun simctl launch "$U" "$ID"
           sleep 5; foto 3d-sinpiel
+          xcrun simctl terminate "$U" "$ID" || true
+          xcrun simctl spawn "$U" defaults delete "$ID" sinPiel || true
+          # 5. Mi pregunta, en su tarjeta sobre mis pies.
+          xcrun simctl spawn "$U" defaults write "$ID" pruebaPregunta -bool true
+          xcrun simctl launch "$U" "$ID"
+          sleep 5; foto 3d-pregunta
+          xcrun simctl terminate "$U" "$ID" || true
+          xcrun simctl spawn "$U" defaults delete "$ID" pruebaPregunta || true
+          # 6. Los hilos abiertos: yo, pequeña, arriba.
+          xcrun simctl spawn "$U" defaults write "$ID" pruebaHilos -bool true
+          xcrun simctl launch "$U" "$ID"
+          sleep 5; foto 3d-hilos
+          xcrun simctl terminate "$U" "$ID" || true
+          xcrun simctl spawn "$U" defaults delete "$ID" pruebaHilos || true
           xcrun simctl spawn "$U" log show --last 4m --style compact --predicate 'process == "LilacRelojWatch"' > capturas/registro.txt 2>&1 || true
           tail -40 capturas/registro.txt || true
           ls -la capturas

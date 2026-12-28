@@ -61,7 +61,7 @@ struct VistaPrincipal: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture { if let f = figura { animador.tocar(f) } }
+        .onTapGesture { if let f = figura { animador.tocar(f); f.gesto("sonrisa", durante: 2.2) } }
         .onLongPressGesture { ajustes = true }
         .simultaneousGesture(dedo)
         .focusable(!atenuada)
@@ -134,7 +134,7 @@ struct VistaPrincipal: View {
 
     private func alVolver() {
         Medidor.shared.reanudar()
-        if let f = figura { animador.alVolver(f) }
+        if let f = figura { animador.alVolver(f); f.gesto("sonrisa", durante: 1.8) }
     }
 
     private var claveFigura: String {

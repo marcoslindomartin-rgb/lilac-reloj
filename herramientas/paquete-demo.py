@@ -84,6 +84,7 @@ def figura():
             I += [i, i + 1, i + seg + 1, i + 1, i + seg + 2, i + seg + 1]
     # la cabeza: una esfera
     base = len(P)
+    cabeza = []
     lat, lon = 10, 16
     for a in range(lat + 1):
         th = math.pi * a / lat
@@ -91,7 +92,7 @@ def figura():
             ph = 2 * math.pi * s / lon
             n = (math.sin(th) * math.sin(ph), math.cos(th), math.sin(th) * math.cos(ph))
             p = (0.2 * n[0], 1.42 + 0.2 * n[1], 0.2 * n[2])
-            vert(p, n, (s / lon, 1 - p[1] / ALTO), {1: 1.0})
+            cabeza.append((vert(p, n, (s / lon, 1 - p[1] / ALTO), {1: 1.0}), n))
     for a in range(lat):
         for s in range(lon):
             i = base + a * (lon + 1) + s
@@ -118,6 +119,9 @@ def figura():
         'uv': b''.join(struct.pack('<2f', *u) for u in U), 'ji': b''.join(struct.pack('<4H', *j) for j in J),
         'jw': b''.join(struct.pack('<4f', *w) for w in Wt), 'idx': struct.pack(f'<{len(I)}H', *I), 'color': tb.getvalue(), 'relieve': None,
     }
+    # un gesto de prueba (versión 8): «sonrisa» hincha la cabeza un 30 %
+    trozos['g_sonrisa_i'] = struct.pack(f'<{len(cabeza)}H', *[i for i, _ in cabeza])
+    trozos['g_sonrisa_d'] = b''.join(struct.pack('<3f', 0.06 * n[0], 0.06 * n[1], 0.06 * n[2]) for _, n in cabeza)
     partes, binario = {}, b''
     for k, v in trozos.items():
         if v is None: partes[k] = None; continue
@@ -125,7 +129,7 @@ def figura():
         binario += v + b'\0' * ((4 - len(v) % 4) % 4)
     xs = [p[0] for p in P]; ys = [p[1] for p in P]; zs = [p[2] for p in P]
     info = {'v': 1, 'verts': V, 'tris': len(I) // 3, 'huesos': 3, 'nombres': ['raiz', 'tronco', 'brazo'], 'idx': 16,
-            'bb': [min(xs), min(ys), min(zs), max(xs), max(ys), max(zs)], 'partes': partes, 'coinciden': True, 'uvArriba': True}
+            'bb': [min(xs), min(ys), min(zs), max(xs), max(ys), max(zs)], 'partes': partes, 'coinciden': True, 'uvArriba': True, 'gestos': {'sonrisa': len(cabeza)}}
     js = json.dumps(info).encode()
     js += b' ' * ((4 - len(js) % 4) % 4)
     return b'L3D1' + struct.pack('<I', len(js)) + js + binario, V, len(I) // 3

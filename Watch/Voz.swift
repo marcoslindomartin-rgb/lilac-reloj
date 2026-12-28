@@ -16,6 +16,34 @@ final class VozReloj: NSObject, AVAudioPlayerDelegate {
     private var reproductor: AVAudioPlayer?
     private var trayendo = false
     private var sesionLista = false
+    // (28/12/2026) Para mi cara en el reloj: el tono de cada frase y, mientras suena, su volumen (la boca lo sigue).
+    private var tonos: [Int: String] = [:]
+    private var tonoSonando: String?
+    private var medidor: Timer?
+    private let candado = NSLock()
+    private var nivelAhora: Float = 0
+    private var tonoAhora: String?
+    private var sonandoAhora = false
+
+    /// Cómo hablo ahora mismo (se lee desde el hilo de SceneKit): volumen 0–1, tono de la frase y si suena.
+    func habla() -> (nivel: Float, tono: String?, sonando: Bool) {
+        candado.lock(); defer { candado.unlock() }
+        return (nivelAhora, tonoAhora, sonandoAhora)
+    }
+
+    @MainActor
+    private func medir() {
+        guard let r = reproductor, r.isPlaying else {
+            candado.lock(); nivelAhora = 0; sonandoAhora = false; candado.unlock()
+            medidor?.invalidate(); medidor = nil
+            return
+        }
+        r.updateMeters()
+        // (De −45 dB, casi nada, a −10 dB, voz llena.)
+        let db = r.averagePower(forChannel: 0)
+        let n = max(0, min(1, (db + 45) / 35))
+        candado.lock(); nivelAhora = n; tonoAhora = tonoSonando; sonandoAhora = true; candado.unlock()
+    }
 
     /// ¿Tienes puesta mi voz? (Por defecto, sí.)
     var activa: Bool { UserDefaults.standard.object(forKey: VozReloj.clave) as? Bool ?? true }
@@ -35,6 +63,8 @@ final class VozReloj: NSObject, AVAudioPlayerDelegate {
         visto = ultima
         guard activa else { return }
         cola += frescas.map { $0.id }
+        for v in frescas { tonos[v.id] = v.tono ?? "" }
+        if tonos.count > 40 { tonos = tonos.filter { k, _ in k > ultima - 40 } }
         if cola.count > 6 { cola.removeFirst(cola.count - 6) }
         siguiente()
     }
@@ -43,6 +73,7 @@ final class VozReloj: NSObject, AVAudioPlayerDelegate {
     private func siguiente() {
         guard !trayendo, reproductor?.isPlaying != true, !cola.isEmpty, let enlace else { return }
         let id = cola.removeFirst()
+        tonoSonando = tonos[id]
         trayendo = true
         Task { @MainActor in
             let audio = await enlace.audioVoz(id)
@@ -67,8 +98,11 @@ final class VozReloj: NSObject, AVAudioPlayerDelegate {
         try? AVAudioSession.sharedInstance().setActive(true)
         guard let r = try? AVAudioPlayer(data: datos) else { siguiente(); return }
         r.delegate = self
+        r.isMeteringEnabled = true
         reproductor = r
-        if !r.play() { reproductor = nil; siguiente() }
+        if !r.play() { reproductor = nil; siguiente(); return }
+        medidor?.invalidate()
+        medidor = Timer.scheduledTimer(withTimeInterval: 1.0 / 25, repeats: true) { [weak self] _ in Task { @MainActor in self?.medir() } }
     }
 
     func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
@@ -85,5 +119,7 @@ final class VozReloj: NSObject, AVAudioPlayerDelegate {
         cola.removeAll()
         reproductor?.stop()
         reproductor = nil
+        medidor?.invalidate(); medidor = nil
+        candado.lock(); nivelAhora = 0; sonandoAhora = false; candado.unlock()
     }
 }

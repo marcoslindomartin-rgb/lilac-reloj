@@ -99,6 +99,12 @@ jobs:
           xcrun simctl launch "$U" "$ID"
           sleep 3; foto 3d-giro120
           sleep 3; foto 3d-giro120-b
+          xcrun simctl terminate "$U" "$ID" || true
+          # 3. Con un gesto (la cabeza hinchada: sus formas funcionan).
+          xcrun simctl spawn "$U" defaults delete "$ID" giroPrueba || true
+          xcrun simctl spawn "$U" defaults write "$ID" gestoPrueba sonrisa
+          xcrun simctl launch "$U" "$ID"
+          sleep 5; foto 3d-gesto
           xcrun simctl spawn "$U" log show --last 4m --style compact --predicate 'process == "LilacRelojWatch"' > capturas/registro.txt 2>&1 || true
           tail -40 capturas/registro.txt || true
           ls -la capturas

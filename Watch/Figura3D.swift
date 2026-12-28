@@ -55,6 +55,8 @@ struct InfoL3D: Decodable {
     let bb: [Float]
     let partes: [String: [Int]?]
     let uvArriba: Bool?
+    /// Mis gestos (versión 8): nombre → cuántos puntos mueve (partes g_<nombre>_i y g_<nombre>_d).
+    let gestos: [String: Int]?
 }
 
 final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
@@ -88,6 +90,14 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
     private var materialCerrado: SCNMaterial?
     private var proximoParpadeo = Date().addingTimeInterval(2.5)
     private var parpadeoHasta: Date?
+    // Mis gestos (28/12/2026): formas de mi malla que pinta Lilac (boca abierta, sonrisa, sorpresa, triste, enfado,
+    // duda). La boca sigue el volumen de mi voz; la cara, el tono de lo que digo; al tocarme o volver, sonrío.
+    private var morfador: SCNMorpher?
+    private var morfos: [String: Int] = [:]
+    private var pesos: [String: Float] = [:]
+    private var gestoPedido: (nombre: String, hasta: Date)?
+    private var tonoUltimo: String?
+    private var tonoHasta = Date.distantPast
 
     init?(avatar: String, indice: IndicePaquete) {
         guard let f = indice.figura else { return nil }
@@ -140,6 +150,36 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
         }
         let malla = SCNNode(geometry: geo)
         figura.addChildNode(malla)
+        // Mis gestos: cada uno, una forma con el movimiento de sus puntos (lo demás, quieto), que se suma.
+        if let gs = info.gestos, !gs.isEmpty {
+            var objetivos: [SCNGeometry] = []
+            for (nombre, n) in gs.sorted(by: { $0.key < $1.key }) {
+                guard let ii = trozo("g_\(nombre)_i"), let dd = trozo("g_\(nombre)_d"), dd.count >= n * 12 else { continue }
+                var delta = [Float](repeating: 0, count: V * 3)
+                let ancho = info.idx == 16 ? 2 : 4
+                guard ii.count >= n * ancho else { continue }
+                ii.withUnsafeBytes { ib in
+                    dd.withUnsafeBytes { db in
+                        for k in 0..<n {
+                            let i = ancho == 2 ? Int(ib.loadUnaligned(fromByteOffset: k * 2, as: UInt16.self)) : Int(ib.loadUnaligned(fromByteOffset: k * 4, as: UInt32.self))
+                            guard i < V else { continue }
+                            for c in 0..<3 { delta[i * 3 + c] = db.loadUnaligned(fromByteOffset: (k * 3 + c) * 4, as: Float.self) }
+                        }
+                    }
+                }
+                let datos = delta.withUnsafeBufferPointer { Data(buffer: $0) }
+                let fuente = SCNGeometrySource(data: datos, semantic: .vertex, vectorCount: V, usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4, dataOffset: 0, dataStride: 12)
+                morfos[nombre] = objetivos.count
+                objetivos.append(SCNGeometry(sources: [fuente], elements: [elemento]))
+            }
+            if !objetivos.isEmpty {
+                let mo = SCNMorpher()
+                mo.targets = objetivos
+                mo.calculationMode = .additive
+                malla.morpher = mo
+                morfador = mo
+            }
+        }
 
         // Su piel: un nodo suelto por hueso, colgado de la figura (su colocación ya trae la inversa de reposo).
         let B = info.huesos
@@ -167,6 +207,8 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
             giro = simd_quatf(angle: -gp * .pi / 180, axis: simd_float3(0, 1, 0)) * simd_quatf(angle: -0.45, axis: simd_float3(1, 0, 0))
             soltado = Date()
         }
+        // (Y «gestoPrueba»: ese gesto un minuto.)
+        if let gp = UserDefaults.standard.string(forKey: "gestoPrueba"), !gp.isEmpty { gestoPedido = (gp, Date().addingTimeInterval(60)) }
     }
 
     // MARK: Lo que pide la vista
@@ -183,6 +225,11 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
 
     func soltar() {
         candado.lock(); tocando = false; soltado = Date(); candado.unlock()
+    }
+
+    /// Un gesto un rato (sonrisa al tocarme o al volver): si lo tengo.
+    func gesto(_ nombre: String, durante s: Double) {
+        candado.lock(); gestoPedido = (nombre, Date().addingTimeInterval(s)); candado.unlock()
     }
 
     func ponerZoom(_ z: Float) {
@@ -221,12 +268,14 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
         }
         let g = giro, z = zoom
         let an = animador, pc = sigoAlPC
+        let pedido = gestoPedido
         candado.unlock()
         orbita.simdOrientation = g
         // (La cámara, un poco por debajo de mi centro y mirando al frente: en toda la pantalla, con la hora encima,
         // y al girarme sigo en el mismo sitio.)
         camara.simdPosition = simd_float3(0, -0.03 * alto / z, distancia / z)
         parpadear(ahora)
+        gesticular(ahora, pedido: pedido)
         if huesos.isEmpty {
             // Un busto: respira y mira un poco a los lados.
             let t = Float(time)
@@ -249,6 +298,28 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
         } else if ahora >= proximoParpadeo {
             geo.materials = [cerrado]
             parpadeoHasta = ahora.addingTimeInterval(0.12)
+        }
+    }
+
+    /// Mi boca con mi voz y mi cara con su tono (alegre: sonrisa; triste; duda), hasta un poco después de callar;
+    /// encima, el gesto pedido. Todo suave: cada peso va hacia el suyo poco a poco (la boca, más deprisa).
+    private func gesticular(_ ahora: Date, pedido: (nombre: String, hasta: Date)?) {
+        guard let mo = morfador else { return }
+        let h = VozReloj.shared.habla()
+        if h.sonando {
+            let t: String? = ["alegre": "sonrisa", "triste": "triste", "duda": "duda"][h.tono ?? ""]
+            tonoUltimo = t
+            tonoHasta = ahora.addingTimeInterval(1.5)
+        } else if ahora > tonoHasta { tonoUltimo = nil }
+        var meta: [String: Float] = [:]
+        if let t = tonoUltimo { meta[t] = 0.7 }
+        if let p = pedido, ahora < p.hasta { meta[p.nombre] = max(meta[p.nombre] ?? 0, 0.85) }
+        meta["boca"] = min(1, h.nivel * 1.15)
+        for (nombre, i) in morfos {
+            let m = meta[nombre] ?? 0, a = pesos[nombre] ?? 0
+            let k: Float = nombre == "boca" ? (m > a ? 0.55 : 0.3) : 0.08
+            let n = abs(m - a) < 0.002 ? m : a + (m - a) * k
+            if n != a || pesos[nombre] == nil { mo.setWeight(CGFloat(n), forTargetAt: i); pesos[nombre] = n }
         }
     }
 

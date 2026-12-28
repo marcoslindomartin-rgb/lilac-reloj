@@ -79,6 +79,28 @@ struct EstadoLilac: Codable, Equatable {
     let arranque: Double?
 }
 
+/// (28/12/2026) Los hilos: los chats de ahora, con su estado, mi pregunta si la hay y lo último que dije
+/// (GET /m/reloj/hilos); y de uno, sus últimas frases, tuyas y mías (GET /m/reloj/hilo?id=).
+struct Hilo: Codable, Equatable, Identifiable {
+    let id: String
+    let titulo: String
+    let proyecto: String?
+    let mode: String?
+    let abierto: Bool?
+    let pregunta: String?
+    let tipo: String?
+    let ultima: String?
+    let t: Double?
+}
+struct ListaHilos: Codable { let hilos: [Hilo] }
+struct FraseHilo: Codable, Equatable, Identifiable {
+    let quien: String
+    let texto: String
+    let t: Double
+    var id: String { "\(Int(t))|\(quien)|\(texto.prefix(16))" }
+}
+struct FrasesHilo: Codable { let id: String; let frases: [FraseHilo] }
+
 /// Lo que dictaste en el reloj, ya en el PC: lo que entendió y adónde fue (un chat, una orden…).
 struct Dictado: Codable, Equatable {
     let texto: String
@@ -135,6 +157,16 @@ enum Lilac {
     }
 
     static func rutaPaquete(_ avatar: String, _ archivo: String) -> String { "/m/reloj/\(avatar)/\(archivo)" }
+
+    static func hilos(_ base: String) async -> [Hilo]? {
+        guard let r = try? await datos(base, "/m/reloj/hilos", espera: 6), r.1 == 200 else { return nil }
+        return (try? JSONDecoder().decode(ListaHilos.self, from: r.0))?.hilos
+    }
+
+    static func hilo(_ base: String, _ id: String) async -> [FraseHilo]? {
+        guard let r = try? await datos(base, "/m/reloj/hilo", consulta: "id=\(id)", espera: 6), r.1 == 200 else { return nil }
+        return (try? JSONDecoder().decode(FrasesHilo.self, from: r.0))?.frases
+    }
 
     static func rutaVoz(_ id: Int) -> String { "/m/voz/\(id).wav" }
 

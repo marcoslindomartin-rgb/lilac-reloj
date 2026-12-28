@@ -12,6 +12,7 @@ import SwiftUI
 import UIKit
 import WatchKit
 import WidgetKit
+import os
 
 struct VistaPrincipal: View {
     @EnvironmentObject var enlace: Enlace
@@ -28,7 +29,8 @@ struct VistaPrincipal: View {
     @State private var zoom: Double = 1
     // (28/12/2026) El resumen (botón de abajo a la izquierda), el tamaño de la pantalla (para saber dónde tocas), los
     // fotogramas por segundo según la batería, y lo ya visto (para vibrar solo con lo nuevo).
-    @State private var resumen = false
+    @State private var hilos = false
+    @ObservedObject private var respuestas = Respuestas.shared
     @State private var tam: CGSize = .zero
     @State private var fps = 30
     @State private var ultimaCara: Double = 0
@@ -84,8 +86,8 @@ struct VistaPrincipal: View {
         }
         .overlay(alignment: .bottomLeading) {
             if !atenuada {
-                // El resumen: qué hago, el día y mis preguntas (con cuántas esperan).
-                Button { resumen = true } label: {
+                // Los hilos (y el resumen del día): me hago pequeña arriba y debajo, los chats. Con cuántas preguntas esperan.
+                Button { withAnimation(.easeInOut(duration: 0.3)) { hilos = true } } label: {
                     Image(systemName: "list.bullet")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(.white)
@@ -127,22 +129,53 @@ struct VistaPrincipal: View {
         }
         .onLongPressGesture { ajustes = true }
         .simultaneousGesture(dedo)
-        .focusable(!atenuada)
+        // (Con los hilos abiertos, la corona pasa la lista; si no, me acerca o me aleja.)
+        .focusable(!atenuada && !hilos)
         .digitalCrownRotation($zoom, from: 0.7, through: 3.0, by: 0.02, sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: false)
         .focusEffectDisabled()
         .onChange(of: zoom) { _, z in figura?.ponerZoom(Float(z)) }
+        // (28/12/2026, Marcos: «no quiero perderte de la pantalla».) Encima de mí, translúcidos y sin taparme: los hilos
+        // (yo, pequeña, arriba) o mi pregunta, sobre mis pies. Van fuera de los gestos de girarme: al pasar la lista con
+        // el dedo no me giro.
+        .overlay(alignment: .bottom) {
+            if !atenuada, hilos {
+                PanelHilos(figura: figura) { withAnimation(.easeInOut(duration: 0.3)) { hilos = false } }
+                    .environmentObject(enlace)
+                    .frame(height: max(120, tam.height * 0.6))
+                    .contentShape(Rectangle())
+                    .onTapGesture {}
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .ignoresSafeArea(edges: .bottom)
+            } else if !atenuada, let p = preguntaVisible {
+                TarjetaPregunta(pregunta: p, figura: figura)
+                    .environmentObject(enlace)
+                    .padding(.horizontal, 4)
+                    .padding(.bottom, 38)
+                    .contentShape(Rectangle())
+                    .onTapGesture {}
+                    .transition(.opacity)
+            }
+        }
+        .onChange(of: hilos) { _, h in
+            figura?.pequena = h
+            CajaNegra.shared.apunta(h ? "hilos abiertos" : "hilos cerrados")
+        }
         .sheet(isPresented: $ajustes) { VistaAjustesReloj(tris: figura?.tris).environmentObject(enlace) }
-        .sheet(isPresented: $resumen) { VistaResumen().environmentObject(enlace) }
         // (Al bajar la muñeca sigo hablando hasta acabar; si me tapas con la mano, me callo. Fuera de la app, me callo.)
-        .onChange(of: fase) { _, nueva in if nueva == .active { alVolver() } else if nueva == .background { VozReloj.shared.callar(); Muneca.shared.apagar() } }
+        .onChange(of: fase) { _, nueva in
+            CajaNegra.shared.apunta(nueva == .active ? "activa" : nueva == .background ? "fondo" : "inactiva")
+            if nueva == .active { alVolver() } else if nueva == .background { VozReloj.shared.callar(); Muneca.shared.apagar() }
+        }
         .onChange(of: atenuada) { antes, ahora in
+            CajaNegra.shared.apunta(ahora ? "muñeca bajada" : "muñeca arriba")
+            if ahora { hilos = false }
             if antes && !ahora { alVolver() }
             if ahora {
                 if Muneca.shared.tapada() { VozReloj.shared.callar() }
                 Muneca.shared.apagar()
             }
         }
-        .onAppear { Muneca.shared.encender(); _ = Medidor.shared }
+        .onAppear { _ = CajaNegra.shared; Muneca.shared.encender(); _ = Medidor.shared }
         .task(id: claveFigura) { cargarFigura() }
         .task(id: atenuada) {
             // Cada segundo mientras me ves (para ir a la vez que el PC); con la muñeca bajada, cada minuto.
@@ -228,7 +261,11 @@ struct VistaPrincipal: View {
         figura?.pensando = ahora?.pensando ?? false
         if let ps = r?.preguntas {
             let ids = Set(ps.map { $0.id })
-            if let antes = preguntasVistas, !ids.subtracting(antes).isEmpty, !atenuada { WKInterfaceDevice.current().play(.notification) }
+            if let antes = preguntasVistas, !ids.subtracting(antes).isEmpty, !atenuada {
+                WKInterfaceDevice.current().play(.notification)
+                // (Miro a la tarjeta de la pregunta, abajo.)
+                figura?.mirarA(0.5, 0.85, durante: 3)
+            }
             preguntasVistas = ids
         }
         if let t = r?.resumen?.tareas {
@@ -251,7 +288,15 @@ struct VistaPrincipal: View {
             let nuevo = carga || l < 0 ? 30 : l < 0.1 ? 15 : l < 0.2 ? 20 : 30
             bateria = l; cargando = carga
             if nuevo != fps { fps = nuevo }
+            CajaNegra.shared.apunta(String(format: "memoria libre %d MB, %.0f fps, batería %.0f %%", os_proc_available_memory() / 1_048_576, Medidor.shared.fps, max(0, l) * 100))
         }
+    }
+
+    /// Mi pregunta de ahora, para la tarjeta: la primera que no hayas dejado para luego (con el PC a la vista).
+    private var preguntaVisible: EstadoLilac.Pregunta? {
+        guard enlace.estado != nil else { return nil }
+        let luego = respuestas.luego
+        return (enlace.estado?.reloj?.preguntas ?? []).first { !luego.contains($0.id) }
     }
 
     private var claveFigura: String {
@@ -264,11 +309,16 @@ struct VistaPrincipal: View {
         if let fig = figura, fig.avatar == v.avatar, fig.indice == v.indice { return }
         // (Otro avatar: fuera el 3D del anterior ya, antes de cargar el nuevo; mientras, la foto quieta.)
         if let fig = figura, fig.avatar != v.avatar { figura = nil; _ = fig }
-        guard v.tiene3D, let fig = Figura3D(avatar: v.avatar, indice: v.indice) else { return }
+        guard v.tiene3D, let fig = Figura3D(avatar: v.avatar, indice: v.indice) else {
+            if v.tiene3D { CajaNegra.shared.apunta("figura de \(v.avatar): no se pudo cargar") }
+            return
+        }
+        CajaNegra.shared.apunta("figura de \(v.avatar): \(fig.tris) triángulos, memoria libre \(os_proc_available_memory() / 1_048_576) MB")
         fig.tamVista = tam
         fig.animador = animador
         fig.sigoAlPC = enlace.sigoAlPC
         fig.ponerZoom(Float(zoom))
+        fig.pequena = hilos
         figura = fig
     }
 
@@ -303,7 +353,10 @@ struct VistaPrincipal: View {
 
     /// Debajo: adónde fue lo que me dictaste (unos segundos), lo que digo (mientras lo digo) o lo que hago.
     @ViewBuilder private var pie: some View {
-        if let dc = enlace.dictado, Date().timeIntervalSince(dc.cuando) < 6 {
+        if preguntaVisible != nil, !(VozReloj.shared.habla().sonando) {
+            // (Con la tarjeta de la pregunta, debajo no va nada más, salvo los subtítulos si hablo.)
+            EmptyView()
+        } else if let dc = enlace.dictado, Date().timeIntervalSince(dc.cuando) < 6 {
             Text(dc.resultado?.a.map { "Enviado a \($0)" } ?? (dc.resultado?.error == "chat" ? "No encuentro ese chat" : "No he podido enviarlo"))
                 .font(.footnote)
                 .lineLimit(2)

@@ -134,7 +134,8 @@ final class VozReloj: NSObject, AVAudioPlayerDelegate {
             }
         }
         try? AVAudioSession.sharedInstance().setActive(true)
-        guard let r = try? AVAudioPlayer(data: datos) else { siguiente(); return }
+        guard let r = try? AVAudioPlayer(data: datos) else { CajaNegra.shared.apunta("voz: audio que no se puede leer"); siguiente(); return }
+        CajaNegra.shared.apunta("voz: suena (\(datos.count / 1024) KB)")
         r.delegate = self
         r.isMeteringEnabled = true
         reproductor = r
@@ -161,6 +162,7 @@ final class VozReloj: NSObject, AVAudioPlayerDelegate {
     /// Muñeca bajada, o mi voz quitada: me callo y olvido lo pendiente.
     @MainActor
     func callar() {
+        if reproductor != nil || !cola.isEmpty { CajaNegra.shared.apunta("voz: me callo") }
         turno += 1
         esperoArchivo = nil
         cola.removeAll()

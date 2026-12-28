@@ -89,14 +89,20 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
         }
         // Sin respuesta un rato: lo digo; si fue hace poco, dejo lo último (sin seguirlo: ver sigoAlPC).
         if let u = ultima, Date().timeIntervalSince(u) < 120 { return }
+        if !via.isEmpty { CajaNegra.shared.apunta("conexión: sin nadie") }
         estado = nil
         via = ""
     }
 
     @MainActor
     private func recibir(_ e: EstadoLilac, _ v: String) {
+        if v != via { CajaNegra.shared.apunta("conexión: \(v)") }
         estado = e
         via = v
+        // (Si la vez anterior la app se cerró de golpe: su caja negra, a Lilac.)
+        if let r = CajaNegra.shared.cierrePendiente() {
+            informar(["tipo": "cierre", "registro": r, "app": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""])
+        }
         ultima = Date()
         if let p = e.reloj?.paquete { comprobarPaquete(p) }
         // (Mis frases nuevas, a la cola solo si me ves y oyes; si no, solo se apuntan como dichas.)
@@ -151,6 +157,7 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
         if trayendo?.avatar != p.avatar { trayendo = nil }
         trayendoDe = k
         let avatar = p.avatar
+        CajaNegra.shared.apunta("paquete nuevo: \(avatar) \(clave.prefix(6))")
         tareaTraer = Task { @MainActor [weak self] in
             await self?.traer(avatar, clave: clave)
             if self?.trayendoDe == k { self?.tareaTraer = nil; self?.trayendoDe = nil }
@@ -265,6 +272,30 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
         return ((await mensaje(["pedir": "saludo"]))?["ok"] as? Bool) == true
     }
 
+    // MARK: Los hilos
+
+    /// Los chats de ahora (directo o por el iPhone).
+    @MainActor
+    func hilos() async -> [Hilo]? {
+        if probarDirecto {
+            if let h = await Lilac.hilos(direccion) { return h }
+            directoFalla()
+        }
+        guard let r = await mensaje(["pedir": "hilos"]), let d = r["json"] as? Data else { return nil }
+        return (try? JSONDecoder().decode(ListaHilos.self, from: d))?.hilos
+    }
+
+    /// Las últimas frases de un chat (directo o por el iPhone).
+    @MainActor
+    func hilo(_ id: String) async -> [FraseHilo]? {
+        if probarDirecto {
+            if let f = await Lilac.hilo(direccion, id) { return f }
+            directoFalla()
+        }
+        guard let r = await mensaje(["pedir": "hilo", "id": id]), let d = r["json"] as? Data else { return nil }
+        return (try? JSONDecoder().decode(FrasesHilo.self, from: d))?.frases
+    }
+
     // MARK: Lo que mido, al PC
 
     func informar(_ datos: [String: Any]) {
@@ -304,6 +335,7 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
             almacen.poner(avatar, archivo, desde: file.fileURL)
         }
         let esCara = archivo.hasPrefix("cara_")
+        if archivo == "indice.json" || archivo == "figura.l3d" || archivo == "quieta.jpg" { CajaNegra.shared.apunta("llega \(archivo) de \(avatar)") }
         Task { @MainActor [weak self] in
             guard let self, let ind = self.almacen.indice(avatar) else { return }
             let total = ind.archivosEnOrden.count, faltan = self.almacen.faltan(avatar, ind).count

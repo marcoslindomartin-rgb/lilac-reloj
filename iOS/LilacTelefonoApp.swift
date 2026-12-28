@@ -2,6 +2,8 @@
 // y le hace de puente (el iPhone sí está en Tailscale): le pide a Lilac mi estado cuando el reloj lo pide,
 // baja el paquete de mi avatar y se lo pasa archivo a archivo, y le lleva a Lilac lo que el reloj mide.
 // Con la app abierta, el paquete del avatar que tengas puesto se pasa solo al reloj.
+// (28/12/2026) Y además, por su cuenta: yo en 3D en una ventana flotante (Flotante.swift) y una Live Activity en la isla
+// dinámica, la pantalla bloqueada y StandBy (ActividadMovil.swift, con su extensión en Actividad/).
 import AVFoundation
 import SwiftUI
 import UIKit
@@ -246,6 +248,19 @@ final class EnlaceTelefono: NSObject, ObservableObject, WCSessionDelegate {
             }
         case "saludo":
             Task { let ok = await Lilac.saludo(d); contestar?(["ok": ok]) }
+        case "hilos":
+            // (28/12/2026) Mis hilos (los chats), para el reloj: sin caché y con tope de 5 s, como el estado.
+            Task {
+                let r = try? await Lilac.datos(d, "/m/reloj/hilos", espera: 5)
+                contestar?(r.flatMap { $0.1 == 200 ? ["json": $0.0] as [String: Any] : nil } ?? [:])
+            }
+        case "hilo":
+            // Uno de ellos, por su id.
+            guard let id = m["id"] as? String, !id.isEmpty else { contestar?([:]); return }
+            Task {
+                let r = try? await Lilac.datos(d, "/m/reloj/hilo", consulta: "id=\(id)", espera: 5)
+                contestar?(r.flatMap { $0.1 == 200 ? ["json": $0.0] as [String: Any] : nil } ?? [:])
+            }
         default:
             contestar?([:])
         }
@@ -255,36 +270,56 @@ final class EnlaceTelefono: NSObject, ObservableObject, WCSessionDelegate {
 struct VistaTelefono: View {
     @EnvironmentObject var enlace: EnlaceTelefono
     @Environment(\.scenePhase) private var fase
+    // (Pruebas del simulador: la vista previa de la Live Activity.)
+    @State private var previa = UserDefaults.standard.bool(forKey: "pruebaVistas")
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    TextField("https://…", text: $enlace.direccion)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                } header: {
-                    Text("Dirección de Lilac")
-                } footer: {
-                    Text("La misma con la que abres Lilac en el móvil (la de Tailscale, con su puerto).")
-                }
-                Button("Probar") { Task { await enlace.probar() } }
-                Button("Enviar al reloj") { enlace.enviar() }
-                if !enlace.aviso.isEmpty { Text(enlace.aviso).font(.footnote) }
-                Section("Tu avatar en el reloj") {
-                    if !enlace.paquete.isEmpty { Text(enlace.paquete).font(.footnote) }
-                    if enlace.enviando > 0 { Text("Pasando al reloj: \(enlace.enviando) archivos por enviar").font(.footnote) }
-                    Button("Pasarlo ahora") { Task { await enlace.sincronizar(forzar: true) } }
-                }
+            // (28/12/2026) Arriba, yo en pequeño y la ventana flotante (Flotante.swift); debajo, lo de siempre.
+            VStack(spacing: 0) {
+                TarjetaFlotante()
+                formulario
             }
             .navigationTitle("Lilac en el reloj")
+            .navigationBarTitleDisplayMode(.inline)
         }
+        .onAppear {
+            Flotante.shared.preparar()
+            VigiaMovil.shared.arrancar()
+            // (Pruebas del simulador: abrir la ventana flotante sola, sin tocar el botón.)
+            if UserDefaults.standard.bool(forKey: "pruebaFlotante") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 6) { if !Flotante.shared.activa { Flotante.shared.alternar() } }
+            }
+        }
+        .sheet(isPresented: $previa) { VistaPreviaIsla(estado: VistaPreviaIsla.ejemplo) }
         .task(id: fase) {
             // Con la app delante: cada medio minuto, por si has cambiado de avatar en el PC.
             while !Task.isCancelled, fase == .active {
                 await enlace.sincronizar()
                 try? await Task.sleep(nanoseconds: 30_000_000_000)
+            }
+        }
+    }
+
+    private var formulario: some View {
+        Form {
+            Section {
+                TextField("https://…", text: $enlace.direccion)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            } header: {
+                Text("Dirección de Lilac")
+            } footer: {
+                Text("La misma con la que abres Lilac en el móvil (la de Tailscale, con su puerto).")
+            }
+            Button("Probar") { Task { await enlace.probar() } }
+            Button("Enviar al reloj") { enlace.enviar() }
+            if !enlace.aviso.isEmpty { Text(enlace.aviso).font(.footnote) }
+            Section("Tu avatar en el reloj") {
+                if !enlace.paquete.isEmpty { Text(enlace.paquete).font(.footnote) }
+                if enlace.enviando > 0 { Text("Pasando al reloj: \(enlace.enviando) archivos por enviar").font(.footnote) }
+                Button("Pasarlo ahora") { Task { await enlace.sincronizar(forzar: true) } }
             }
         }
     }

@@ -1,0 +1,39 @@
+// La extensión de widgets del iPhone (28/12/2026): solo mi Live Activity, en la isla dinámica, en la pantalla
+// bloqueada y en StandBy (y, en watchOS 11 o después, en la pila del reloj, que la toma sola). La empieza y la pone
+// al día la app (ActividadMovil); aquí solo se dibuja (iOS/Compartido/VistasIsla.swift). Los botones «Sí» y «No» son
+// un LiveActivityIntent: los ejecuta la app, sin abrirse.
+import ActivityKit
+import SwiftUI
+import WidgetKit
+
+@main
+struct ExtensionIslaLilac: WidgetBundle {
+    var body: some Widget {
+        ActividadLilac()
+    }
+}
+
+struct ActividadLilac: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: AtributosLilac.self) { ctx in
+            // La pantalla bloqueada y StandBy (que la agranda: todo va en tamaños relativos y en una tarjeta oscura).
+            VistaBloqueoLilac(estado: ctx.state, caducada: ctx.isStale)
+                .activityBackgroundTint(ColoresIsla.fondo.opacity(0.92))
+                .activitySystemActionForegroundColor(.white)
+        } dynamicIsland: { ctx in
+            DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) { IslaIzquierda(estado: ctx.state) }
+                DynamicIslandExpandedRegion(.center) { IslaCentro(estado: ctx.state) }
+                DynamicIslandExpandedRegion(.trailing) { IslaDerecha(estado: ctx.state) }
+                DynamicIslandExpandedRegion(.bottom) { IslaAbajo(estado: ctx.state, caducada: ctx.isStale) }
+            } compactLeading: {
+                IslaCompactaIzquierda(estado: ctx.state)
+            } compactTrailing: {
+                IslaCompactaDerecha(estado: ctx.state)
+            } minimal: {
+                IslaMinima(estado: ctx.state)
+            }
+            .keylineTint(ColoresIsla.lila)
+        }
+    }
+}

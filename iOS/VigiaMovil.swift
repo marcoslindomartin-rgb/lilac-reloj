@@ -1,0 +1,92 @@
+// Lo que vigila el iPhone por su cuenta (28/12/2026), para la ventana flotante y la Live Activity: mi estado ligero
+// (GET /m/estado?reloj=1) cada 2 s mientras la app esté viva (delante o, fuera, con la ventana flotante abierta, que
+// la mantiene viva); con él, mi movimiento y mi cara a la ventana, la isla al día y, si cambio de avatar en el PC, su
+// paquete al almacén del iPhone. Sin la dirección, nada. (El relevo con el reloj va aparte, en EnlaceTelefono.)
+import Foundation
+import UIKit
+
+@MainActor
+final class VigiaMovil: ObservableObject {
+    static let shared = VigiaMovil()
+
+    @Published private(set) var estado: EstadoLilac?
+    @Published private(set) var ultima: Date?
+    /// Cómo va el paquete de mi avatar en el iPhone (para la app).
+    @Published private(set) var paquete = ""
+
+    private var tarea: Task<Void, Never>?
+    private var trayendo: String?
+
+    private var dir: String { UserDefaults.standard.string(forKey: Lilac.claveDireccion) ?? "" }
+
+    /// Una vez: el último avatar que hay aquí (sin esperar al PC) y el bucle.
+    func arrancar() {
+        guard tarea == nil else { return }
+        if let a = UserDefaults.standard.string(forKey: AlmacenMovil.claveAvatar), let ind = AlmacenMovil.shared.indice(a), AlmacenMovil.shared.tiene3D(a, ind) {
+            Flotante.shared.cargar(a, ind)
+            paquete = "Avatar \(a) en el iPhone."
+        }
+        tarea = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let viva = UIApplication.shared.applicationState != .background || Flotante.shared.activa
+                if viva { await self.paso() }
+                try? await Task.sleep(nanoseconds: viva ? 2_000_000_000 : 5_000_000_000)
+            }
+        }
+    }
+
+    private func paso() async {
+        let d = dir
+        guard !d.isEmpty else { return }
+        let e = try? await Lilac.pedir(d)
+        let ahora = Date()
+        if let e {
+            estado = e
+            ultima = ahora
+            Flotante.shared.recibir(e, recibido: ahora)
+            comprobarPaquete(e, d)
+            await ActividadMovil.shared.recibir(e)
+        } else if let u = ultima, ahora.timeIntervalSince(u) < 30 {
+            // (Un fallo suelto: me quedo con lo último un rato.)
+        } else {
+            estado = nil
+            await ActividadMovil.shared.recibir(nil)
+        }
+    }
+
+    /// Si el PC tiene listo un paquete que aquí no está entero, se trae; si ya está, a la ventana.
+    private func comprobarPaquete(_ e: EstadoLilac, _ d: String) {
+        guard let p = e.reloj?.paquete, p.listo, let clave = p.clave else {
+            if let p = e.reloj?.paquete, !p.listo { paquete = "Avatar \(p.avatar): preparándolo en el PC…" }
+            return
+        }
+        let al = AlmacenMovil.shared
+        if let ind = al.indice(p.avatar), ind.clave == clave, al.faltan(p.avatar, ind).isEmpty {
+            ponerAvatar(p.avatar, ind)
+            return
+        }
+        let k = "\(p.avatar)/\(clave)"
+        guard trayendo != k else { return }
+        trayendo = k
+        let avatar = p.avatar
+        Task { [weak self] in
+            let ind = await al.traer(d, avatar, clave: clave) { hechos, total in
+                Task { @MainActor in self?.paquete = "Trayendo tu avatar al iPhone… \(hechos)/\(total)" }
+            }
+            guard let self else { return }
+            self.trayendo = nil
+            if let ind { self.ponerAvatar(avatar, ind) } else { self.paquete = "No he podido traer tu avatar al iPhone: lo intento otra vez." }
+        }
+    }
+
+    private func ponerAvatar(_ a: String, _ ind: IndicePaquete) {
+        if UserDefaults.standard.string(forKey: AlmacenMovil.claveAvatar) != a {
+            UserDefaults.standard.set(a, forKey: AlmacenMovil.claveAvatar)
+            AlmacenMovil.shared.limpiar(guardando: a)
+        }
+        let t = "Avatar \(a) en el iPhone."
+        if paquete != t { paquete = t }
+        Flotante.shared.cargar(a, ind)
+    }
+}

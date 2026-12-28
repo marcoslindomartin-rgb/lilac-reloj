@@ -34,11 +34,39 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # (28/12/2026) La ventana flotante (imagen en imagen) necesita el modo de audio en segundo plano, y la isla
+        # dinámica, permiso para Live Activities. Ninguno de los dos pide permisos de firma (sirve la gratuita).
+        UIBackgroundModes: [audio]
+        NSSupportsLiveActivities: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.lilac.reloj
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1"
+    # (La extensión de la isla va dentro, en PlugIns/.)
+    dependencies:
+      - target: LilacTelefonoIsla
+  # La extensión de widgets del iPhone: mi Live Activity (isla dinámica, pantalla bloqueada y StandBy). Sin grupo de
+  # apps ni otros permisos: lo que enseña se lo manda la app, y los botones (LiveActivityIntent) los ejecuta la app.
+  LilacTelefonoIsla:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Actividad
+      - path: iOS/Compartido
+    info:
+      path: Actividad/Info.plist
+      properties:
+        CFBundleDisplayName: Lilac
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lilac.reloj.isla
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) ISLA_EXTENSION"
   LilacRelojWatch:
     type: application
     platform: watchOS

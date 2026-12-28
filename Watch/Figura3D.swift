@@ -165,7 +165,7 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
         guard d.count >= 8 + jl, let info = try? JSONDecoder().decode(InfoL3D.self, from: d.subdata(in: (d.startIndex + 8)..<(d.startIndex + 8 + jl))) else { return nil }
         let base = d.startIndex + 8 + jl
         func trozo(_ k: String) -> Data? {
-            guard let p = info.partes[k] ?? nil, p.count == 2, base + p[0] + p[1] <= d.endIndex else { return nil }
+            guard let p = info.partes[k] ?? nil, p.count == 2, p[0] >= 0, p[1] >= 0, base + p[0] + p[1] <= d.endIndex else { return nil }
             return d.subdata(in: (base + p[0])..<(base + p[0] + p[1]))
         }
         guard let pos = trozo("pos"), let idx = trozo("idx") else { return nil }

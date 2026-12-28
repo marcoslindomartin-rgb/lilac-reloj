@@ -13,12 +13,20 @@ final class Respuestas: ObservableObject {
     @Published var hechas: [String: String] = [:]
     @AppStorage("preguntasLuego") var luegoGuardado = ""
 
-    var luego: Set<String> { Set(luegoGuardado.split(separator: "\n").map(String.init)) }
+    /// Las dejadas para luego en la última media hora (luego vuelven, si siguen sin contestar).
+    var luego: Set<String> {
+        let ahora = Date().timeIntervalSince1970
+        return Set(luegoGuardado.split(separator: "\n").compactMap { l -> String? in
+            let p = l.split(separator: "\t")
+            guard p.count == 2, let t = Double(p[1]), ahora - t < 1800 else { return nil }
+            return String(p[0])
+        })
+    }
 
     @MainActor
     func ponerLuego(_ id: String) {
         var l = luegoGuardado.split(separator: "\n").map(String.init)
-        l.append(id)
+        l.append("\(id)\t\(Date().timeIntervalSince1970)")
         luegoGuardado = l.suffix(40).joined(separator: "\n")
         objectWillChange.send()
     }
@@ -28,7 +36,7 @@ final class Respuestas: ObservableObject {
         guard hechas[id] == nil else { return }
         hechas[id] = "Enviando «\(t)»…"
         Task { @MainActor in
-            await enlace.dictar(t, chat: chat)
+            await enlace.dictar(t, chat: chat, id: "r-\(id)-\(t)")
             let r = enlace.dictado?.resultado
             hechas[id] = r?.a.map { "«\(t)» enviado a \($0)" } ?? (r?.error == "chat" ? "No encuentro ese chat en el PC." : "No he podido enviarlo.")
             figura?.caraDelPC(r?.a != nil ? "sonrisa" : "triste")
@@ -78,7 +86,7 @@ struct TarjetaPregunta: View {
                 .minimumScaleFactor(0.8)
             if let r = respuestas.hechas[pregunta.id] {
                 Text(r).font(.system(size: 11)).foregroundStyle(.green).lineLimit(2)
-            } else if pregunta.responder == true {
+            } else if pregunta.responder == true, pregunta.tipo != "permiso" {
                 HStack(spacing: 5) {
                     BotonPequeno(texto: "Sí") { respuestas.responder(pregunta.id, chat: pregunta.sid, "Sí", enlace: enlace, figura: figura) }
                     BotonPequeno(texto: "No", color: Color(white: 0.3)) { respuestas.responder(pregunta.id, chat: pregunta.sid, "No", enlace: enlace, figura: figura) }
@@ -114,6 +122,7 @@ struct PanelHilos: View {
     @State private var elegido: Hilo?
     @State private var frases: [FraseHilo] = []
     @State private var cargando = true
+    @State private var leido = false
 
     private static let lila = Color(red: 0.78, green: 0.66, blue: 1.0)
 
@@ -154,7 +163,7 @@ struct PanelHilos: View {
             while !Task.isCancelled {
                 if let l = await enlace.hilos() { lista = l }
                 cargando = false
-                if let h = elegido, let f = await enlace.hilo(h.id) { frases = f }
+                if let h = elegido, let f = await enlace.hilo(h.id), elegido?.id == h.id { frases = f; leido = true }
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
             }
         }
@@ -174,7 +183,8 @@ struct PanelHilos: View {
                 elegido = h
                 frases = []
                 figura?.mirarA(0.5, 0.8, durante: 2.5)
-                Task { @MainActor in if let f = await enlace.hilo(h.id) { frases = f } }
+                leido = false
+                Task { @MainActor in if let f = await enlace.hilo(h.id), elegido?.id == h.id { frases = f; leido = true } }
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
@@ -196,7 +206,7 @@ struct PanelHilos: View {
     }
 
     @ViewBuilder private func detalle(_ h: Hilo) -> some View {
-        if frases.isEmpty { Text("Leyendo el chat…").font(.system(size: 12)).foregroundStyle(.white.opacity(0.65)) }
+        if frases.isEmpty { Text(leido ? "Aún no hay frases en este chat." : "Leyendo el chat…").font(.system(size: 12)).foregroundStyle(.white.opacity(0.65)) }
         ForEach(frases) { f in
             HStack {
                 if f.quien == "tu" { Spacer(minLength: 18) }

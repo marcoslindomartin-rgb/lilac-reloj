@@ -31,6 +31,7 @@ struct VistaPrincipal: View {
     // fotogramas por segundo según la batería, y lo ya visto (para vibrar solo con lo nuevo).
     @State private var hilos = false
     @ObservedObject private var respuestas = Respuestas.shared
+    @FocusState private var focoZoom: Bool
     @State private var tam: CGSize = .zero
     @State private var fps = 30
     @State private var ultimaCara: Double = 0
@@ -93,7 +94,8 @@ struct VistaPrincipal: View {
                         .frame(width: 34, height: 34)
                         .background(Circle().fill(Color(red: 0.3, green: 0.22, blue: 0.6)))
                         .overlay(alignment: .topTrailing) {
-                            let n = (enlace.estado?.reloj?.preguntas ?? []).count
+                            let luego = respuestas.luego
+                            let n = (enlace.estado?.reloj?.preguntas ?? []).filter { !luego.contains($0.id) }.count
                             if n > 0 { Text("\(n)").font(.system(size: 10, weight: .bold)).padding(3).background(Circle().fill(.orange)) }
                         }
                 }
@@ -130,6 +132,7 @@ struct VistaPrincipal: View {
         .simultaneousGesture(dedo)
         // (Con los hilos abiertos, la corona pasa la lista; si no, me acerca o me aleja.)
         .focusable(!atenuada && !hilos)
+        .focused($focoZoom)
         .digitalCrownRotation($zoom, from: 0.7, through: 3.0, by: 0.02, sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: false)
         .focusEffectDisabled()
         .onChange(of: zoom) { _, z in figura?.ponerZoom(Float(z)) }
@@ -157,13 +160,25 @@ struct VistaPrincipal: View {
         }
         .onChange(of: hilos) { _, h in
             figura?.pequena = h
+            if !h { focoZoom = true }
             CajaNegra.shared.apunta(h ? "hilos abiertos" : "hilos cerrados")
         }
         .sheet(isPresented: $ajustes) { VistaAjustesReloj(tris: figura?.tris).environmentObject(enlace) }
         // (Al bajar la muñeca sigo hablando hasta acabar; si me tapas con la mano, me callo. Fuera de la app, me callo.)
         .onChange(of: fase) { _, nueva in
             CajaNegra.shared.apunta(nueva == .active ? "activa" : nueva == .background ? "fondo" : "inactiva")
-            if nueva == .active { alVolver() } else if nueva == .background { VozReloj.shared.callar(); Muneca.shared.apagar(); Esfera.programar() }
+            if nueva == .active {
+                if figura == nil { Task { await cargarFigura() } }
+                alVolver()
+            } else if nueva == .background {
+                VozReloj.shared.callar(); Muneca.shared.apagar(); Esfera.programar()
+                figura = nil
+            } else if nueva == .inactive, !atenuada {
+                // (Sin «Siempre activa», bajar la muñeca deja la app inactiva sin atenuar: lo mismo que al atenuar.)
+                if Muneca.shared.tapada() { VozReloj.shared.callar() }
+                Muneca.shared.apagar()
+                hilos = false
+            }
         }
         .onChange(of: atenuada) { antes, ahora in
             CajaNegra.shared.apunta(ahora ? "muñeca bajada" : "muñeca arriba")
@@ -176,28 +191,29 @@ struct VistaPrincipal: View {
         }
         .onAppear {
             _ = CajaNegra.shared; Muneca.shared.encender(); _ = Medidor.shared
+            focoZoom = true
             if UserDefaults.standard.bool(forKey: "pruebaHilos") { hilos = true }
         }
-        .task(id: claveFigura) { cargarFigura() }
-        .task(id: atenuada) {
+        .task(id: claveFigura) { await cargarFigura() }
+        .task(id: visible) {
             // Cada segundo mientras me ves (para ir a la vez que el PC); con la muñeca bajada, cada minuto.
             while !Task.isCancelled {
                 // (Con mi voz puesta y viéndome: el PC lo sabe, y calla si no lo estás usando.)
-                enlace.oye = !atenuada && fase == .active && VozReloj.shared.activa
+                enlace.oye = visible && VozReloj.shared.activa
                 await enlace.actualizar()
                 novedades()
                 if let v = enlace.visto {
                     if avatarAnimado != v.avatar { avatarAnimado = v.avatar; animador = Animador() }
                     figura?.animador = animador
                     figura?.sigoAlPC = enlace.sigoAlPC
-                    if !atenuada, let f = figura {
+                    if visible, let f = figura {
                         // (El movimiento del PC solo si es de ahora: uno viejo hacía repetir el gesto cada segundo.)
                         animador.seguir(enlace.sigoAlPC ? enlace.estado?.reloj?.mov : nil, recibido: enlace.ultima ?? Date(), rep: f)
                         Medidor.shared.quizaInformar(enlace, avatar: v.avatar, fpsPaquete: 30, modo: "3d", tris: f.tris)
                     }
                 }
                 // (Sin el PC ni el iPhone, cada 5 s: no se amontonan los intentos ni se gasta batería en balde.)
-                try? await Task.sleep(nanoseconds: UInt64((atenuada ? 60 : enlace.sinNadie ? 5 : 1) * 1_000_000_000))
+                try? await Task.sleep(nanoseconds: UInt64((!visible ? 60 : enlace.sinNadie ? 5 : 1) * 1_000_000_000))
             }
         }
     }
@@ -305,11 +321,20 @@ struct VistaPrincipal: View {
         "\(voltearUV)|\(enlace.visto?.avatar ?? "")|\(enlace.visto?.indice.clave ?? "")|\(enlace.visto?.tiene3D ?? false)"
     }
 
-    private func cargarFigura() {
+    /// ¿Me estás viendo? (Muñeca arriba y la app delante.)
+    private var visible: Bool { !atenuada && fase == .active }
+
+    private func cargarFigura() async {
         guard let v = enlace.visto else { figura = nil; return }
         if let fig = figura, fig.avatar == v.avatar, fig.indice == v.indice { return }
         // (Otro avatar: fuera el 3D del anterior ya, antes de cargar el nuevo; mientras, la foto quieta.)
-        if let fig = figura, fig.avatar != v.avatar { figura = nil; _ = fig }
+        // (Otro avatar u otro paquete: fuera el 3D de antes, y un momento para que se suelte, antes de cargar el nuevo:
+        // si no, los dos a la vez en memoria; mientras, la foto quieta.)
+        if figura != nil {
+            figura = nil
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            if Task.isCancelled { return }
+        }
         guard v.tiene3D, let fig = Figura3D(avatar: v.avatar, indice: v.indice) else {
             if v.tiene3D { CajaNegra.shared.apunta("figura de \(v.avatar): no se pudo cargar") }
             return

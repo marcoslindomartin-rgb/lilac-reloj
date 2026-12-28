@@ -53,7 +53,8 @@ struct EstadoLilac: Codable, Equatable {
         let texto: String?
         let at: Double
         let responder: Bool?
-        var id: String { "\(sid)|\(Int(at))" }
+        // (Int64: en el Ultra 1, Int es de 32 bits y un tiempo en milisegundos no cabe: la app se cerraba.)
+        var id: String { "\(sid)|\(Int64(at))" }
     }
     struct Reloj: Codable, Equatable {
         let mov: Mov?
@@ -97,7 +98,7 @@ struct FraseHilo: Codable, Equatable, Identifiable {
     let quien: String
     let texto: String
     let t: Double
-    var id: String { "\(Int(t))|\(quien)|\(texto.prefix(16))" }
+    var id: String { "\(Int64(t))|\(quien)|\(texto.prefix(16))" }
 }
 struct FrasesHilo: Codable { let id: String; let frases: [FraseHilo] }
 
@@ -200,12 +201,16 @@ enum Lilac {
     }
 
     /// Lo que el reloj mide de sí mismo (fluidez, batería…), para que lo vea en el PC.
-    static func informar(_ base: String, _ datos: Data) async {
-        guard let u = url(base, "/m/reloj/informe") else { return }
+    /// ¿Llegó? (Con la marca del reloj: Lilac no acepta informes sin ella.)
+    @discardableResult
+    static func informar(_ base: String, _ datos: Data) async -> Bool {
+        guard let u = url(base, "/m/reloj/informe") else { return false }
         var r = URLRequest(url: u, timeoutInterval: 8)
         r.httpMethod = "POST"
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.setValue("1", forHTTPHeaderField: "x-lilac-reloj")
         r.httpBody = datos
-        _ = try? await URLSession.shared.data(for: r)
+        guard let (_, resp) = try? await URLSession.shared.data(for: r) else { return false }
+        return (resp as? HTTPURLResponse)?.statusCode == 200
     }
 }

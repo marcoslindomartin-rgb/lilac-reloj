@@ -81,6 +81,8 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
                 recibir(e, "directo")
                 return
             }
+            // (Cancelada al subir o bajar la muñeca: no es que el directo falle.)
+            if Task.isCancelled { return }
             directoFalla()
         }
         if let e = await porTelefono() {
@@ -99,9 +101,10 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
         if v != via { CajaNegra.shared.apunta("conexión: \(v)") }
         estado = e
         via = v
-        // (Si la vez anterior la app se cerró de golpe: su caja negra, a Lilac.)
-        if let r = CajaNegra.shared.cierrePendiente() {
-            informar(["tipo": "cierre", "registro": r, "app": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""])
+        // (Si la vez anterior la app se cerró de golpe: su caja negra, a Lilac, hasta que llegue.)
+        if let r = CajaNegra.shared.cierrePendiente(), Date().timeIntervalSince(intentoCierre) > 60 {
+            intentoCierre = Date()
+            informarCierre(r)
         }
         ultima = Date()
         if let p = e.reloj?.paquete { comprobarPaquete(p) }
@@ -248,10 +251,10 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
     /// Lo que has dictado, a Lilac: directo o por el iPhone, con el mismo id (no llega dos veces). Luego te digo
     /// adónde fue.
     @MainActor
-    func dictar(_ texto: String, chat: String? = nil) async {
+    func dictar(_ texto: String, chat: String? = nil, id fijo: String? = nil) async {
         let t = texto.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
-        let id = UUID().uuidString
+        let id = fijo ?? UUID().uuidString
         var res: Dictado?
         if probarDirecto {
             res = await Lilac.dictar(direccion, t, chat: chat, id: id, espera: 6)
@@ -279,7 +282,6 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
     func hilos() async -> [Hilo]? {
         if probarDirecto {
             if let h = await Lilac.hilos(direccion) { return h }
-            directoFalla()
         }
         guard let r = await mensaje(["pedir": "hilos"]), let d = r["json"] as? Data else { return nil }
         return (try? JSONDecoder().decode(ListaHilos.self, from: d))?.hilos
@@ -290,13 +292,26 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
     func hilo(_ id: String) async -> [FraseHilo]? {
         if probarDirecto {
             if let f = await Lilac.hilo(direccion, id) { return f }
-            directoFalla()
         }
         guard let r = await mensaje(["pedir": "hilo", "id": id]), let d = r["json"] as? Data else { return nil }
         return (try? JSONDecoder().decode(FrasesHilo.self, from: d))?.frases
     }
 
     // MARK: Lo que mido, al PC
+
+    private var intentoCierre = Date.distantPast
+
+    /// La caja negra: directo (con su respuesta) o al iPhone (que contesta al recibirla). Solo entonces se borra.
+    private func informarCierre(_ r: [String]) {
+        guard let d = try? JSONSerialization.data(withJSONObject: ["tipo": "cierre", "registro": r, "app": CajaNegra.version]) else { return }
+        Task { @MainActor in
+            if self.directoVa, await Lilac.informar(self.direccion, d) { CajaNegra.shared.cierreEnviado(); return }
+            let s = WCSession.default
+            if s.activationState == .activated, s.isReachable {
+                s.sendMessage(["pedir": "informe", "json": d], replyHandler: { _ in CajaNegra.shared.cierreEnviado() }, errorHandler: nil)
+            }
+        }
+    }
 
     func informar(_ datos: [String: Any]) {
         guard let d = try? JSONSerialization.data(withJSONObject: datos) else { return }

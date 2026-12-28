@@ -53,11 +53,24 @@ jobs:
           cp -R "$IOS" out/Payload/
           (cd out && zip -qry ../LilacReloj.ipa Payload)
           ls -la LilacReloj.ipa
+          # (Por si WatchBridge no firma las extensiones del iPhone: el mismo .ipa sin la de la isla. La ventana
+          # flotante va igual; la Live Activity, no.)
+          rm -rf out2 && mkdir -p out2/Payload
+          cp -R "$IOS" out2/Payload/
+          rm -rf out2/Payload/LilacReloj.app/PlugIns
+          codesign --force --sign - out2/Payload/LilacReloj.app
+          (cd out2 && zip -qry ../LilacReloj-sin-isla.ipa Payload)
+          ls -la LilacReloj-sin-isla.ipa
       - uses: actions/upload-artifact@v5
         with:
           name: LilacReloj-ipa
           path: LilacReloj.ipa
           if-no-files-found: error
+      - uses: actions/upload-artifact@v5
+        with:
+          name: LilacReloj-sin-isla-ipa
+          path: LilacReloj-sin-isla.ipa
+          if-no-files-found: warn
       # ---- La prueba en el simulador (si falla, el .ipa ya está guardado).
       - name: Compilar para el simulador
         continue-on-error: true

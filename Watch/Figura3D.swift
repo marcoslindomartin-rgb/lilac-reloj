@@ -150,12 +150,16 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
         }
         let malla = SCNNode(geometry: geo)
         figura.addChildNode(malla)
-        // Mis gestos: cada uno, una forma con el movimiento de sus puntos (lo demás, quieto), que se suma.
+        // Mis gestos: cada uno, una forma completa (mis puntos en reposo más su movimiento) con mis normales, al modo
+        // normal de SCNMorpher: el aditivo con solo desplazamientos no se veía en el simulador (28/12/2026).
         if let gs = info.gestos, !gs.isEmpty {
             var objetivos: [SCNGeometry] = []
+            var reposo = [Float](repeating: 0, count: V * 3)
+            _ = reposo.withUnsafeMutableBytes { pos.copyBytes(to: $0, count: min(pos.count, V * 12)) }
+            let normales = trozo("nor")
             for (nombre, n) in gs.sorted(by: { $0.key < $1.key }) {
                 guard let ii = trozo("g_\(nombre)_i"), let dd = trozo("g_\(nombre)_d"), dd.count >= n * 12 else { continue }
-                var delta = [Float](repeating: 0, count: V * 3)
+                var delta = reposo
                 let ancho = info.idx == 16 ? 2 : 4
                 guard ii.count >= n * ancho else { continue }
                 ii.withUnsafeBytes { ib in
@@ -163,21 +167,25 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
                         for k in 0..<n {
                             let i = ancho == 2 ? Int(ib.loadUnaligned(fromByteOffset: k * 2, as: UInt16.self)) : Int(ib.loadUnaligned(fromByteOffset: k * 4, as: UInt32.self))
                             guard i < V else { continue }
-                            for c in 0..<3 { delta[i * 3 + c] = db.loadUnaligned(fromByteOffset: (k * 3 + c) * 4, as: Float.self) }
+                            for c in 0..<3 { delta[i * 3 + c] += db.loadUnaligned(fromByteOffset: (k * 3 + c) * 4, as: Float.self) }
                         }
                     }
                 }
                 let datos = delta.withUnsafeBufferPointer { Data(buffer: $0) }
                 let fuente = SCNGeometrySource(data: datos, semantic: .vertex, vectorCount: V, usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4, dataOffset: 0, dataStride: 12)
+                var fuentesForma = [fuente]
+                if let nn = normales { fuentesForma.append(SCNGeometrySource(data: nn, semantic: .normal, vectorCount: V, usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4, dataOffset: 0, dataStride: 12)) }
                 morfos[nombre] = objetivos.count
-                objetivos.append(SCNGeometry(sources: [fuente], elements: [elemento]))
+                objetivos.append(SCNGeometry(sources: fuentesForma, elements: [elemento]))
             }
             if !objetivos.isEmpty {
                 let mo = SCNMorpher()
                 mo.targets = objetivos
-                mo.calculationMode = .additive
+                mo.calculationMode = .normalized
+                mo.weights = objetivos.map { _ in NSNumber(value: 0) }
                 malla.morpher = mo
                 morfador = mo
+                NSLog("LilacReloj: gestos %@", morfos.keys.sorted().joined(separator: ","))
             }
         }
 
@@ -319,7 +327,11 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
             let m = meta[nombre] ?? 0, a = pesos[nombre] ?? 0
             let k: Float = nombre == "boca" ? (m > a ? 0.55 : 0.3) : 0.08
             let n = abs(m - a) < 0.002 ? m : a + (m - a) * k
-            if n != a || pesos[nombre] == nil { mo.setWeight(CGFloat(n), forTargetAt: i); pesos[nombre] = n }
+            if n != a || pesos[nombre] == nil {
+                mo.setWeight(CGFloat(n), forTargetAt: i); pesos[nombre] = n
+                // (Una vez, al pasar de medio: para ver en el registro de la prueba que el gesto se pone.)
+                if a < 0.5, n >= 0.5 { NSLog("LilacReloj: gesto %@ a %.2f", nombre, Double(n)) }
+            }
         }
     }
 

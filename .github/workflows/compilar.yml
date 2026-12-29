@@ -13,7 +13,14 @@ concurrency:
   cancel-in-progress: true
 jobs:
   ipa:
-    runs-on: macos-26
+    # (29/12/2026) Dos Mac a la vez: el de macOS 26 escasea y a veces no llega en horas; el de macOS 15 (con el Xcode
+    # más nuevo que tenga) suele estar libre. El .ipa sale de los dos; vale el primero que termine. Las pruebas en el
+    # simulador, solo en el de macOS 26.
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-26, macos-15]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
@@ -21,8 +28,10 @@ jobs:
         run: |
           brew install xcodegen
           xcodegen generate
-      - name: Versiones
+      - name: Versiones (y el Xcode más nuevo de este Mac)
         run: |
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$X" ]; then sudo xcode-select -s "$X"; fi
           xcodebuild -version
           xcodebuild -showsdks | grep -i -E "watchos|iphoneos" || true
       - name: Compilar la app del reloj (con su complicación)
@@ -63,19 +72,21 @@ jobs:
           ls -la LilacReloj-sin-isla.ipa
       - uses: actions/upload-artifact@v5
         with:
-          name: LilacReloj-ipa
+          name: LilacReloj-ipa-${{ matrix.mac }}
           path: LilacReloj.ipa
           if-no-files-found: error
       - uses: actions/upload-artifact@v5
         with:
-          name: LilacReloj-sin-isla-ipa
+          name: LilacReloj-sin-isla-ipa-${{ matrix.mac }}
           path: LilacReloj-sin-isla.ipa
           if-no-files-found: warn
       # ---- La prueba en el simulador (si falla, el .ipa ya está guardado).
       - name: Compilar para el simulador
+        if: matrix.mac == 'macos-26'
         continue-on-error: true
         run: xcodebuild -project LilacReloj.xcodeproj -target LilacRelojWatch -configuration Debug -sdk watchsimulator ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
       - name: Un reloj del simulador (si no hay, se baja watchOS)
+        if: matrix.mac == 'macos-26'
         id: reloj
         continue-on-error: true
         run: |
@@ -91,6 +102,7 @@ jobs:
           xcrun simctl boot "$U"
           xcrun simctl bootstatus "$U" -b
       - name: La app con el paquete de prueba, y capturas
+        if: matrix.mac == 'macos-26'
         continue-on-error: true
         run: |
           set -e
@@ -149,7 +161,7 @@ jobs:
           tail -40 capturas/registro.txt || true
           ls -la capturas
       - uses: actions/upload-artifact@v5
-        if: always()
+        if: always() && matrix.mac == 'macos-26'
         with:
           name: capturas-simulador
           path: capturas
@@ -158,9 +170,11 @@ jobs:
       # con un «PC» de prueba (un servidor local con un estado fijo: trabajando, con una pregunta y saludando; y el
       # paquete dibujado de herramientas/paquete-demo.py). Si falla, el .ipa ya está guardado.
       - name: Compilar el iPhone para el simulador
+        if: matrix.mac == 'macos-26'
         continue-on-error: true
         run: xcodebuild -project LilacReloj.xcodeproj -target LilacReloj -configuration Debug -sdk iphonesimulator ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
       - name: Un iPhone del simulador (con isla dinámica)
+        if: matrix.mac == 'macos-26'
         id: iphone
         continue-on-error: true
         run: |
@@ -181,6 +195,7 @@ jobs:
           xcrun simctl boot "$U"
           xcrun simctl bootstatus "$U" -b
       - name: El iPhone con un PC de prueba, y capturas
+        if: matrix.mac == 'macos-26'
         continue-on-error: true
         run: |
           set -e
@@ -248,7 +263,7 @@ jobs:
           cp servidor.log capturas-iphone/ || true
           ls -la capturas-iphone
       - uses: actions/upload-artifact@v5
-        if: always()
+        if: always() && matrix.mac == 'macos-26'
         with:
           name: capturas-iphone
           path: capturas-iphone

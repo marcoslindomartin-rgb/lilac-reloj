@@ -152,7 +152,14 @@ enum Lilac {
     /// oye: me estás viendo con mi voz puesta (así el PC calla si no lo usas, y no hablo dos veces).
     static func pedir(_ base: String, oye: Bool = false) async throws -> EstadoLilac {
         // (reloj=1: solo lo del reloj; el estado entero pasa de 20 KB y va por Bluetooth cada segundo.)
-        let (d, codigo) = try await datos(base, "/m/estado", consulta: "reloj=1" + (oye ? "&oye=1" : ""), espera: 6)
+        // (29/12/2026: de=reloj, para que Lilac sepa que soy el reloj: con mi voz activa cuento como oyente aunque la
+        // pantalla esté apagada.)
+        #if os(watchOS)
+        let de = "&de=reloj"
+        #else
+        let de = ""
+        #endif
+        let (d, codigo) = try await datos(base, "/m/estado", consulta: "reloj=1" + (oye ? "&oye=1" : "") + de, espera: 6)
         guard codigo == 200 else { throw URLError(.badServerResponse) }
         return try JSONDecoder().decode(EstadoLilac.self, from: d)
     }

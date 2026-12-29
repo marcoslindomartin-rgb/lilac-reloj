@@ -201,7 +201,9 @@ struct VistaPrincipal: View {
                 vuelta += 1
                 if vuelta <= 60, vuelta % 10 == 0 { CajaNegra.shared.apunta("latido \(vuelta)") }
                 // (Con mi voz puesta y viéndome: el PC lo sabe, y calla si no lo estás usando.)
-                enlace.oye = visible && VozReloj.shared.activa
+                // (29/12/2026, Marcos: «debería poder sonar el reloj aunque no esté activa la pantalla».) Con mi voz activa y la
+                // app abierta (también con la muñeca bajada), te escucho: Lilac me prepara la voz y la digo aquí.
+                enlace.oye = fase != .background && VozReloj.shared.activa
                 await enlace.actualizar()
                 novedades()
                 if let v = enlace.visto {
@@ -217,7 +219,8 @@ struct VistaPrincipal: View {
                 // (Sin el PC ni el iPhone, cada 5 s: no se amontonan los intentos ni se gasta batería en balde.)
                 // (29/12/2026: en UInt64 desde el principio. En el Ultra 1 Int es de 32 bits y 5 × 1.000.000.000 no cabe: la app se cerraba al no
                 // tener conexión o con la muñeca bajada; lo dijo el informe del iPhone.)
-                let espera: UInt64 = !visible ? 60 : enlace.sinNadie ? 5 : 1
+                // (Con la muñeca bajada y mi voz activa, cada 10 s: para no perder lo que digo; sin voz, cada minuto.)
+                let espera: UInt64 = !visible ? (enlace.oye ? 10 : 60) : enlace.sinNadie ? 5 : 1
                 try? await Task.sleep(nanoseconds: espera * 1_000_000_000)
             }
         }

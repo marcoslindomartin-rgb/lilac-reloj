@@ -14,6 +14,10 @@ final class VigiaMovil: ObservableObject {
     @Published private(set) var ultima: Date?
     /// Cómo va el paquete de mi avatar en el iPhone (para la app).
     @Published private(set) var paquete = ""
+    /// (29/12/2026) Desde cuándo hago lo que hago (el reloj de la píldora de la app: «Trabajando · <chat> · 3:35»).
+    /// Mientras trabajo en el mismo chat no se reinicia, aunque pase de pensar a usar una herramienta.
+    @Published private(set) var modoDesde = Date()
+    private var modoVisto = ""
 
     private var tarea: Task<Void, Never>?
     private var trayendo: String?
@@ -46,8 +50,10 @@ final class VigiaMovil: ObservableObject {
         let e = try? await Lilac.pedir(d)
         let ahora = Date()
         if let e {
-            estado = e
+            if estado != e { estado = e }
             ultima = ahora
+            let m = Lilac.activa(e) ? "activa|" + (e.estado?.titulo ?? "") : (e.estado?.mode ?? "idle")
+            if m != modoVisto { modoVisto = m; modoDesde = ahora }
             Flotante.shared.recibir(e, recibido: ahora)
             comprobarPaquete(e, d)
             await ActividadMovil.shared.recibir(e)

@@ -55,8 +55,8 @@ jobs:
           echo "--- iPhone: la extensión de la isla (PlugIns) y sus claves del Info.plist"
           ls "$IOS/PlugIns" || true
           plutil -p "$IOS/Info.plist" | grep -E -A2 "UIBackgroundModes|NSSupportsLiveActivities" || true
-          for x in "$IOS"/PlugIns/*.appex; do [ -d "$x" ] && codesign --force --sign - "$x"; done
-          codesign --force --sign - "$IOS"
+          for x in "$IOS"/PlugIns/*.appex; do [ -d "$x" ] && codesign --force --sign - --entitlements Actividad/LilacTelefonoIsla.entitlements "$x"; done
+          codesign --force --sign - --entitlements iOS/LilacReloj.entitlements "$IOS"
           codesign -d --entitlements - "$IOS/Watch/LilacRelojWatch.app" || true
           rm -rf out && mkdir -p out/Payload
           cp -R "$IOS" out/Payload/
@@ -67,7 +67,7 @@ jobs:
           rm -rf out2 && mkdir -p out2/Payload
           cp -R "$IOS" out2/Payload/
           rm -rf out2/Payload/LilacReloj.app/PlugIns
-          codesign --force --sign - out2/Payload/LilacReloj.app
+          codesign --force --sign - --entitlements iOS/LilacReloj.entitlements out2/Payload/LilacReloj.app
           (cd out2 && zip -qry ../LilacReloj-sin-isla.ipa Payload)
           ls -la LilacReloj-sin-isla.ipa
       - uses: actions/upload-artifact@v5

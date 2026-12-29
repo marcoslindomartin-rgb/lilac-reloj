@@ -89,5 +89,11 @@ final class VigiaMovil: ObservableObject {
         let t = "Avatar \(a) en el iPhone."
         if paquete != t { paquete = t }
         Flotante.shared.cargar(a, ind)
+        // (La cara del avatar para la isla: una vez por avatar y paquete.)
+        let k = "\(a)|\(ind.clave ?? "")"
+        if UserDefaults.standard.string(forKey: CaraIsla.claveCara) != k, let c = ind.caras.first,
+           CaraIsla.poner(desde: AlmacenMovil.shared.url(a, c)) {
+            UserDefaults.standard.set(k, forKey: CaraIsla.claveCara)
+        }
     }
 }

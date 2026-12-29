@@ -24,6 +24,8 @@ struct AtributosLilac: ActivityAttributes {
         var minutos: Int?
         /// Unos segundos: lo que acabas de contestar desde aquí («Sí» enviado…) o si no ha llegado.
         var aviso: String?
+        /// (29/12/2026) Qué cara del avatar hay en el grupo (avatar|clave): si cambia, la isla se vuelve a dibujar.
+        var cara: String? = nil
     }
 
     struct PreguntaIsla: Codable, Hashable {

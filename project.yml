@@ -11,7 +11,7 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: 0.8.2
+    MARKETING_VERSION: 0.8.3
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
     CODE_SIGNING_ALLOWED: "NO"
@@ -43,6 +43,11 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.lilac.reloj
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1"
+    # (29/12/2026) El grupo de apps: la cara del avatar para la isla.
+    entitlements:
+      path: iOS/LilacReloj.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.lilac.reloj]
     # (La extensión de la isla va dentro, en PlugIns/.)
     dependencies:
       - target: LilacTelefonoIsla
@@ -67,6 +72,10 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.lilac.reloj.isla
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) ISLA_EXTENSION"
+    entitlements:
+      path: Actividad/LilacTelefonoIsla.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.lilac.reloj]
   LilacRelojWatch:
     type: application
     platform: watchOS

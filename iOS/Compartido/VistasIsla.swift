@@ -32,10 +32,19 @@ struct OrbeIsla: View {
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            Circle()
-                .fill(EllipticalGradient(colors: [ColoresIsla.lilaClaro, ColoresIsla.de(modo), Color(red: 0.16, green: 0.09, blue: 0.34)],
-                                         center: UnitPoint(x: 0.36, y: 0.3), startRadiusFraction: 0, endRadiusFraction: 0.75))
-                .overlay(Circle().strokeBorder(ColoresIsla.anillo.opacity(0.55), lineWidth: 1))
+            // (29/12/2026) La cara de mi avatar, si la app la ha dejado en el grupo; si no, el orbe.
+            if let img = CaraIsla.imagen() {
+                Image(uiImage: img)
+                    .resizable()
+                    .scaledToFill()
+                    .clipShape(Circle())
+                    .overlay(Circle().strokeBorder(ColoresIsla.de(modo).opacity(0.9), lineWidth: 1.5))
+            } else {
+                Circle()
+                    .fill(EllipticalGradient(colors: [ColoresIsla.lilaClaro, ColoresIsla.de(modo), Color(red: 0.16, green: 0.09, blue: 0.34)],
+                                             center: UnitPoint(x: 0.36, y: 0.3), startRadiusFraction: 0, endRadiusFraction: 0.75))
+                    .overlay(Circle().strokeBorder(ColoresIsla.anillo.opacity(0.55), lineWidth: 1))
+            }
             if aviso {
                 Circle().fill(Color.orange)
                     .overlay(Circle().strokeBorder(Color.black.opacity(0.6), lineWidth: 1))

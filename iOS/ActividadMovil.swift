@@ -103,7 +103,8 @@ final class ActividadMovil: ObservableObject {
         }
         let r = e?.reloj?.resumen
         return AtributosLilac.ContentState(modo: modo, titulo: String((e?.estado?.titulo ?? "").prefix(80)), herramienta: e?.estado?.tool,
-                                           desde: modoDesde, pregunta: pregunta, pendientes: ps.count, tareas: r?.tareas, minutos: r?.minutos, aviso: avisoIsla?.texto)
+                                           desde: modoDesde, pregunta: pregunta, pendientes: ps.count, tareas: r?.tareas, minutos: r?.minutos, aviso: avisoIsla?.texto,
+                                           cara: UserDefaults.standard.string(forKey: CaraIsla.claveCara))
     }
 
     static func id(_ sid: String, _ at: Double) -> String { "\(sid)|\(Int(at))" }

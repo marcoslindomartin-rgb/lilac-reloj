@@ -193,6 +193,9 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
         var faltan = almacen.faltan(avatar, ind)
         let total = ind.archivosEnOrden.count
         trayendo = (avatar, total - faltan.count, total)
+        // (29/12/2026, Marcos: «antes era más fluido el cambio».) Si ya tengo su figura y su reposo (o su foto), se me ve ya;
+        // los movimientos que falten llegan por detrás (mientras, en su lugar, el reposo).
+        mostrar(avatar, ind)
         if directoVa {
             while let a = faltan.first, !Task.isCancelled {
                 guard await bajar(avatar, a.nombre) else { break }

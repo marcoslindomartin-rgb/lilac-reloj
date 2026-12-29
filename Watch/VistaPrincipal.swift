@@ -168,11 +168,9 @@ struct VistaPrincipal: View {
         .onChange(of: fase) { _, nueva in
             CajaNegra.shared.apunta(nueva == .active ? "activa" : nueva == .background ? "fondo" : "inactiva")
             if nueva == .active {
-                if figura == nil { Task { await cargarFigura() } }
                 alVolver()
             } else if nueva == .background {
                 VozReloj.shared.callar(); Muneca.shared.apagar(); Esfera.programar()
-                figura = nil
             } else if nueva == .inactive, !atenuada {
                 // (Sin «Siempre activa», bajar la muñeca deja la app inactiva sin atenuar: lo mismo que al atenuar.)
                 if Muneca.shared.tapada() { VozReloj.shared.callar() }
@@ -194,7 +192,7 @@ struct VistaPrincipal: View {
             focoZoom = true
             if UserDefaults.standard.bool(forKey: "pruebaHilos") { hilos = true }
         }
-        .task(id: claveFigura) { await cargarFigura() }
+        .task(id: claveFigura) { cargarFigura() }
         .task(id: visible) {
             // Cada segundo mientras me ves (para ir a la vez que el PC); con la muñeca bajada, cada minuto.
             while !Task.isCancelled {
@@ -324,17 +322,17 @@ struct VistaPrincipal: View {
     /// ¿Me estás viendo? (Muñeca arriba y la app delante.)
     private var visible: Bool { !atenuada && fase == .active }
 
-    private func cargarFigura() async {
+    private func cargarFigura() {
         guard let v = enlace.visto else { figura = nil; return }
         if let fig = figura, fig.avatar == v.avatar, fig.indice == v.indice { return }
         // (Otro avatar: fuera el 3D del anterior ya, antes de cargar el nuevo; mientras, la foto quieta.)
-        // (Otro avatar u otro paquete: fuera el 3D de antes, y un momento para que se suelte, antes de cargar el nuevo:
-        // si no, los dos a la vez en memoria; mientras, la foto quieta.)
-        if figura != nil {
-            figura = nil
-            try? await Task.sleep(nanoseconds: 250_000_000)
-            if Task.isCancelled { return }
-        }
+        // (29/12/2026, Marcos: «se cierra al cambiar de avatar; antes era más fluido».) Como en la 0.7.2: el 3D de antes
+        // se suelta y el nuevo se carga en el mismo paso, sin esperas; el viejo sigue vivo hasta el final de esta función
+        // (el motor 3D puede estar dibujando un fotograma suyo). Soltarlo y esperar, o soltarlo en segundo plano, cerraba
+        // la app.
+        let anterior = figura
+        if anterior != nil { figura = nil }
+        defer { _ = anterior }
         guard v.tiene3D, let fig = Figura3D(avatar: v.avatar, indice: v.indice) else {
             if v.tiene3D { CajaNegra.shared.apunta("figura de \(v.avatar): no se pudo cargar") }
             return

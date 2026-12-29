@@ -5,6 +5,7 @@
 // la mano, me callo. Lo que dije antes de abrir la app, o mientras no me veías, no suena.
 import AVFoundation
 import Foundation
+import WatchKit
 
 final class VozReloj: NSObject, AVAudioPlayerDelegate {
     static let shared = VozReloj()
@@ -22,6 +23,11 @@ final class VozReloj: NSObject, AVAudioPlayerDelegate {
     private var textos: [Int: String] = [:]
     private var tonoSonando: String?
     private var textoSonando: String?
+    /// (29/12/2026) ¿Me estás viendo? (Lo pone la vista.) Con la pantalla apagada: un toque en la muñeca al empezar a
+    /// hablar, y lo que dije se guarda para enseñártelo al levantarla.
+    var pantallaVisible = true
+    private var avisoTocado = Date.distantPast
+    private var dichoSinVer: (texto: String, cuando: Date)?
     private var progresoAhora: Double = 0
     private var textoAhora: String?
     private var medidor: Timer?
@@ -140,6 +146,14 @@ final class VozReloj: NSObject, AVAudioPlayerDelegate {
         r.isMeteringEnabled = true
         reproductor = r
         if !r.play() { reproductor = nil; siguiente(); return }
+        // (Con la pantalla apagada, un toque en la muñeca al empezar; uno por tanda, no uno por frase.)
+        if !pantallaVisible, Date().timeIntervalSince(avisoTocado) > 20 {
+            avisoTocado = Date()
+            WKInterfaceDevice.current().play(.notification)
+        }
+        if !pantallaVisible, let t = textoSonando, !t.isEmpty {
+            dichoSinVer = (dichoSinVer.map { Date().timeIntervalSince($0.cuando) < 120 ? $0.texto + " " + t : t } ?? t, Date())
+        }
         medidor?.invalidate()
         medidor = Timer.scheduledTimer(withTimeInterval: 1.0 / 25, repeats: true) { [weak self] _ in Task { @MainActor in self?.medir() } }
     }
@@ -157,6 +171,14 @@ final class VozReloj: NSObject, AVAudioPlayerDelegate {
             if self.cola.isEmpty { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
             self.siguiente()
         }
+    }
+
+    /// Lo que dije con la pantalla apagada en los últimos 2 minutos (una vez: al levantar la muñeca).
+    @MainActor
+    func loQueTeDije() -> String? {
+        defer { dichoSinVer = nil }
+        guard let d = dichoSinVer, Date().timeIntervalSince(d.cuando) < 120 else { return nil }
+        return d.texto
     }
 
     /// Muñeca bajada, o mi voz quitada: me callo y olvido lo pendiente.

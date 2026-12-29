@@ -32,6 +32,7 @@ struct VistaPrincipal: View {
     @State private var hilos = false
     @ObservedObject private var respuestas = Respuestas.shared
     @FocusState private var focoZoom: Bool
+    @State private var teDije: (texto: String, cuando: Date)?
     @State private var tam: CGSize = .zero
     @State private var fps = 30
     @State private var ultimaCara: Double = 0
@@ -204,6 +205,7 @@ struct VistaPrincipal: View {
                 // (29/12/2026, Marcos: «debería poder sonar el reloj aunque no esté activa la pantalla».) Con mi voz activa y la
                 // app abierta (también con la muñeca bajada), te escucho: Lilac me prepara la voz y la digo aquí.
                 enlace.oye = fase != .background && VozReloj.shared.activa
+                VozReloj.shared.pantallaVisible = visible
                 await enlace.actualizar()
                 novedades()
                 if let v = enlace.visto {
@@ -267,6 +269,8 @@ struct VistaPrincipal: View {
     private func alVolver() {
         Medidor.shared.reanudar()
         Muneca.shared.encender()
+        // (Lo que te dije con la pantalla apagada: unos segundos debajo, al levantar la muñeca.)
+        if let t = VozReloj.shared.loQueTeDije() { teDije = (t, Date()) }
         if let f = figura { animador.alVolver(f); f.gesto("sonrisa", durante: 1.8) }
         // El saludo de la mañana: la primera vez que me miras cada día, desde las 6 (lo dice Lilac con mi voz).
         let d = Calendar.current.dateComponents([.year, .month, .day, .hour], from: Date())
@@ -399,6 +403,15 @@ struct VistaPrincipal: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
                 .background(Color(red: 0.25, green: 0.17, blue: 0.5).opacity(0.85), in: Capsule())
+        } else if let td = teDije, Date().timeIntervalSince(td.cuando) < 8, !(VozReloj.shared.habla().sonando) {
+            // (Lo que te dije con la pantalla apagada.)
+            Text("Te dije: " + td.texto)
+                .font(.footnote)
+                .lineLimit(3)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color(red: 0.25, green: 0.17, blue: 0.5).opacity(0.85), in: RoundedRectangle(cornerRadius: 10))
         } else if let d = subtitulo, !d.isEmpty {
             // (Los subtítulos: la frase que suena aquí; si no, la que digo en el PC, solo si el estado es de ahora mismo.)
             Text(d)

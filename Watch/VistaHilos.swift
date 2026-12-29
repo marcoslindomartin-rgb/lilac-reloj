@@ -161,7 +161,13 @@ struct PanelHilos: View {
             }
             // La lista, ya y cada 5 s mientras esté abierta; el hilo elegido, igual.
             while !Task.isCancelled {
-                if let l = await enlace.hilos() { lista = l }
+                // (Los que tienen mi pregunta, primero; los demás, como vienen.)
+                if let l = await enlace.hilos() {
+                    lista = l.enumerated().sorted { a, b in
+                        let pa = a.element.pregunta != nil, pb = b.element.pregunta != nil
+                        return pa != pb ? pa : a.offset < b.offset
+                    }.map { $0.element }
+                }
                 cargando = false
                 if let h = elegido, let f = await enlace.hilo(h.id), elegido?.id == h.id { frases = f; leido = true }
                 try? await Task.sleep(nanoseconds: 5_000_000_000)

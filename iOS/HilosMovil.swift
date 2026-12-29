@@ -123,7 +123,7 @@ struct TarjetaPreguntaMovil: View {
                 Text(h.texto).font(.footnote).foregroundStyle(h.ok ? Color.green : Color.orange)
             } else if pregunta.responder == true {
                 HStack(spacing: 8) {
-                    Button { respuestas.responder(pregunta, "Sí") } label: { Label("Sí", systemImage: "checkmark") }
+                    Button { respuestas.responder(pregunta, "Sí") } label: { Label("Sí", systemImage: "checkmark").foregroundStyle(.white) }
                         .buttonStyle(.borderedProminent)
                         .tint(Color(red: 0.3, green: 0.65, blue: 0.45))
                     Button { respuestas.responder(pregunta, "No") } label: { Label("No", systemImage: "xmark") }

@@ -1,7 +1,9 @@
-// La extensión de widgets del iPhone (28/12/2026): solo mi Live Activity, en la isla dinámica, en la pantalla
-// bloqueada y en StandBy (y, en watchOS 11 o después, en la pila del reloj, que la toma sola). La empieza y la pone
-// al día la app (ActividadMovil); aquí solo se dibuja (iOS/Compartido/VistasIsla.swift). Los botones «Sí» y «No» son
-// un LiveActivityIntent: los ejecuta la app, sin abrirse.
+// La extensión de widgets del iPhone (28/12/2026): mi Live Activity, en la isla dinámica, en la pantalla bloqueada y
+// en StandBy (y, en watchOS 11 o después, en la pila del reloj, que la toma sola). La empieza y la pone al día la app
+// (ActividadMovil); aquí solo se dibuja (iOS/Compartido/VistasIsla.swift). Los botones «Sí» y «No» son un
+// LiveActivityIntent: los ejecuta la app, sin abrirse.
+// (29/12/2026) Y mis widgets de la pantalla de inicio y de la bloqueada y, en iOS 18, el botón «Lilac» del centro de
+// control (WidgetsLilac.swift).
 import ActivityKit
 import SwiftUI
 import WidgetKit
@@ -10,13 +12,17 @@ import WidgetKit
 struct ExtensionIslaLilac: WidgetBundle {
     var body: some Widget {
         ActividadLilac()
+        WidgetInicioLilac()
+        WidgetBloqueoLilac()
+        if #available(iOS 18.0, *) {
+            ControlLilac()
+        }
     }
 }
 
 /// (29/12/2026) Tocar el aviso: el hilo de mi pregunta (o la lista de hilos).
 func enlaceHilo(_ e: AtributosLilac.ContentState) -> URL? {
-    if let p = e.pregunta { return URL(string: "lilacreloj://hilo/\(p.sid)") }
-    return URL(string: "lilacreloj://hilos")
+    DatosWidget.enlace(sid: e.pregunta?.sid)
 }
 
 struct ActividadLilac: Widget {

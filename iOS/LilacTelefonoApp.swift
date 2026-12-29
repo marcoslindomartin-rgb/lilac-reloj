@@ -4,6 +4,7 @@
 // Con la app abierta, el paquete del avatar que tengas puesto se pasa solo al reloj.
 // (28/12/2026) Y además, por su cuenta: yo en 3D en una ventana flotante (Flotante.swift) y una Live Activity en la isla
 // dinámica, la pantalla bloqueada y StandBy (ActividadMovil.swift, con su extensión en Actividad/).
+// (29/12/2026) Y mis widgets (pantalla de inicio, bloqueada y, en iOS 18, el centro de control): WidgetsMovil.swift.
 import AVFoundation
 import SwiftUI
 import UIKit
@@ -287,6 +288,7 @@ struct VistaTelefono: View {
     @ObservedObject private var vigia = VigiaMovil.shared
     // (Pruebas del simulador: la vista previa de la Live Activity.)
     @State private var previa = UserDefaults.standard.bool(forKey: "pruebaVistas")
+    @State private var previaWidgets = UserDefaults.standard.bool(forKey: "pruebaWidgets")
     // (29/12/2026) Los hilos o lo de siempre (la dirección y el reloj); sin dirección, lo de siempre.
     @State private var pestana = (UserDefaults.standard.string(forKey: Lilac.claveDireccion) ?? "").isEmpty ? "reloj" : "hilos"
 
@@ -307,22 +309,40 @@ struct VistaTelefono: View {
                 if pestana == "hilos" { VistaHilosMovil() } else { formulario }
             }
             // (29/12/2026, Marcos: «no dirige el aviso al hilo».) Al tocar la isla o la pantalla bloqueada con mi pregunta,
-            // se abre su hilo (lilacreloj://hilo/<id>) y queda visto.
+            // se abre su hilo (lilacreloj://hilo/<id>) y queda visto. También desde mis widgets: lilacreloj://hilos, la
+            // lista; y lilacreloj://flotante (lo que hace el botón «Lilac» del centro de control), la ventana flotante.
             .onOpenURL { url in
                 guard url.scheme == "lilacreloj" else { return }
-                pestana = "hilos"
-                if url.host == "hilo", !url.lastPathComponent.isEmpty, url.lastPathComponent != "/" { PeticionHilo.shared.sid = url.lastPathComponent }
+                switch url.host ?? "" {
+                case "flotante":
+                    PeticionFlotante.shared.pedir()
+                case "hilo":
+                    pestana = "hilos"
+                    let s = url.lastPathComponent
+                    if !s.isEmpty, s != "/" { PeticionHilo.shared.sid = s }
+                default:
+                    pestana = "hilos"
+                    PeticionHilo.shared.sid = ""
+                }
             }
             .navigationTitle("Lilac")
             .navigationBarTitleDisplayMode(.inline)
+            // (Pruebas del simulador: mis widgets dibujados aquí, para la captura.)
+            .fullScreenCover(isPresented: $previaWidgets) { VistaPreviaWidgets() }
         }
         .onAppear {
             Flotante.shared.preparar()
             VigiaMovil.shared.arrancar()
+            PeticionFlotante.shared.recoger()
             // (Pruebas del simulador: abrir la ventana flotante sola, sin tocar el botón.)
             if UserDefaults.standard.bool(forKey: "pruebaFlotante") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 6) { if !Flotante.shared.activa { Flotante.shared.alternar() } }
             }
+        }
+        .onChange(of: fase) { _, f in
+            // (29/12/2026) Delante: si el control del centro de control pidió la ventana flotante desde su extensión.
+            // Al salir: lo que les quede por enseñar a mis widgets.
+            if f == .active { PeticionFlotante.shared.recoger() } else { EscritorWidget.alSalir() }
         }
         .sheet(isPresented: $previa) { VistaPreviaIsla(estado: VistaPreviaIsla.ejemplo) }
         .task(id: fase) {

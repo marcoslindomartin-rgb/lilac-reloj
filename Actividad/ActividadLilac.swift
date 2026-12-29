@@ -13,6 +13,12 @@ struct ExtensionIslaLilac: WidgetBundle {
     }
 }
 
+/// (29/12/2026) Tocar el aviso: el hilo de mi pregunta (o la lista de hilos).
+func enlaceHilo(_ e: AtributosLilac.ContentState) -> URL? {
+    if let p = e.pregunta { return URL(string: "lilacreloj://hilo/\(p.sid)") }
+    return URL(string: "lilacreloj://hilos")
+}
+
 struct ActividadLilac: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: AtributosLilac.self) { ctx in
@@ -20,6 +26,7 @@ struct ActividadLilac: Widget {
             VistaBloqueoLilac(estado: ctx.state, caducada: ctx.isStale)
                 .activityBackgroundTint(ColoresIsla.fondo.opacity(0.92))
                 .activitySystemActionForegroundColor(.white)
+                .widgetURL(enlaceHilo(ctx.state))
         } dynamicIsland: { ctx in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { IslaIzquierda(estado: ctx.state) }
@@ -34,6 +41,7 @@ struct ActividadLilac: Widget {
                 IslaMinima(estado: ctx.state)
             }
             .keylineTint(ColoresIsla.lila)
+            .widgetURL(enlaceHilo(ctx.state))
         }
     }
 }

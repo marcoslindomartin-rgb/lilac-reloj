@@ -264,6 +264,10 @@ final class EnlaceTelefono: NSObject, ObservableObject, WCSessionDelegate {
                 let r = try? await Lilac.datos(d, "/m/reloj/hilos", espera: 5)
                 contestar?(r.flatMap { $0.1 == 200 ? ["json": $0.0] as [String: Any] : nil } ?? [:])
             }
+        case "visto":
+            // (29/12/2026) El reloj ha abierto un hilo con mi pregunta: ya visto.
+            guard let chat = m["chat"] as? String, !chat.isEmpty else { contestar?([:]); return }
+            Task { let ok = await Lilac.visto(d, chat: chat); contestar?(["ok": ok]) }
         case "hilo":
             // Uno de ellos, por su id.
             guard let id = m["id"] as? String, !id.isEmpty else { contestar?([:]); return }
@@ -301,6 +305,13 @@ struct VistaTelefono: View {
                 .padding(.horizontal)
                 .padding(.vertical, 6)
                 if pestana == "hilos" { VistaHilosMovil() } else { formulario }
+            }
+            // (29/12/2026, Marcos: «no dirige el aviso al hilo».) Al tocar la isla o la pantalla bloqueada con mi pregunta,
+            // se abre su hilo (lilacreloj://hilo/<id>) y queda visto.
+            .onOpenURL { url in
+                guard url.scheme == "lilacreloj" else { return }
+                pestana = "hilos"
+                if url.host == "hilo", !url.lastPathComponent.isEmpty, url.lastPathComponent != "/" { PeticionHilo.shared.sid = url.lastPathComponent }
             }
             .navigationTitle("Lilac")
             .navigationBarTitleDisplayMode(.inline)

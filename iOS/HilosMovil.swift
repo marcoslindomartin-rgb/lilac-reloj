@@ -210,6 +210,12 @@ struct BurbujaHilo: View {
 }
 
 /// La pantalla de los hilos (en la app, bajo mi ventana pequeña: así la ventana flotante sigue pudiendo salir).
+/// (29/12/2026) El hilo que pide abrir el aviso de la isla (lilacreloj://hilo/<id>).
+final class PeticionHilo: ObservableObject {
+    static let shared = PeticionHilo()
+    @Published var sid: String?
+}
+
 struct VistaHilosMovil: View {
     @ObservedObject private var vigia = VigiaMovil.shared
     @ObservedObject private var respuestas = RespuestasMovil.shared
@@ -237,6 +243,11 @@ struct VistaHilosMovil: View {
     var body: some View {
         Group {
             if let h = elegido { detalle(h) } else { listaVista }
+        }
+        .onReceive(PeticionHilo.shared.$sid) { s in
+            guard let s else { return }
+            PeticionHilo.shared.sid = nil
+            abrirPorId(s)
         }
         .task(id: elegidoId) {
             // La lista y, si hay uno abierto, sus frases: ya y cada 5 s mientras se vea.
@@ -271,6 +282,17 @@ struct VistaHilosMovil: View {
         texto = ""
         resultado = nil
         elegidoId = h.id
+        // (29/12/2026, Marcos: «el hilo pendiente no se actualiza una vez visto».) Abierto: mi pregunta, vista.
+        if h.pregunta != nil {
+            let d = dir
+            Task { if await Lilac.visto(d, chat: h.id) { await cargar() } }
+        }
+    }
+
+    /// Abrir un hilo por su id (desde el aviso de la isla): el de la lista o, si aún no está, uno provisional.
+    private func abrirPorId(_ id: String) {
+        if let h = lista.first(where: { $0.id == id }) { abrir(h); return }
+        abrir(Hilo(id: id, titulo: "Chat", proyecto: nil, mode: nil, abierto: nil, pregunta: "", tipo: nil, ultima: nil, t: nil))
     }
 
     // MARK: La lista

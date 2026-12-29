@@ -195,6 +195,19 @@ enum Lilac {
         return try? JSONDecoder().decode(Dictado.self, from: res.0)
     }
 
+    /// (29/12/2026) Un hilo con mi pregunta, ya visto: deja de estar pendiente (en el reloj, el iPhone y la isla).
+    @discardableResult
+    static func visto(_ base: String, chat: String) async -> Bool {
+        guard let u = url(base, "/m/reloj/visto"), let cuerpo = try? JSONSerialization.data(withJSONObject: ["chat": chat]) else { return false }
+        var r = URLRequest(url: u, timeoutInterval: 8)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.setValue("1", forHTTPHeaderField: "x-lilac-reloj")
+        r.httpBody = cuerpo
+        guard let res = try? await URLSession.shared.data(for: r) else { return false }
+        return (res.1 as? HTTPURLResponse)?.statusCode == 200
+    }
+
     /// El saludo de la mañana: Lilac lo dice (una vez al día) y su voz llega como las demás.
     static func saludo(_ base: String) async -> Bool {
         guard let u = url(base, "/m/reloj/saludo") else { return false }

@@ -300,6 +300,13 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
         return (try? JSONDecoder().decode(FrasesHilo.self, from: d))?.frases
     }
 
+    /// (29/12/2026) Un hilo con mi pregunta, abierto aquí: visto (directo o por el iPhone).
+    @MainActor
+    func visto(_ chat: String) async {
+        if probarDirecto, await Lilac.visto(direccion, chat: chat) { return }
+        _ = await mensaje(["pedir": "visto", "chat": chat])
+    }
+
     // MARK: Lo que mido, al PC
 
     private var intentoCierre = Date.distantPast

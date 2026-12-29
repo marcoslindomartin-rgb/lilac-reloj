@@ -38,6 +38,10 @@ targets:
         # dinámica, permiso para Live Activities. Ninguno de los dos pide permisos de firma (sirve la gratuita).
         UIBackgroundModes: [audio]
         NSSupportsLiveActivities: true
+        # (29/12/2026) lilacreloj://hilo/<id>: tocar el aviso de la isla abre ese hilo.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.lilac.reloj
+            CFBundleURLSchemes: [lilacreloj]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.lilac.reloj

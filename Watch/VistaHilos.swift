@@ -183,6 +183,8 @@ struct PanelHilos: View {
                 elegido = h
                 frases = []
                 figura?.mirarA(0.5, 0.8, durante: 2.5)
+                // (29/12/2026) Con mi pregunta: ya vista, en todas partes.
+                if h.pregunta != nil { Task { @MainActor in await enlace.visto(h.id) } }
                 leido = false
                 Task { @MainActor in if let f = await enlace.hilo(h.id), elegido?.id == h.id { frases = f; leido = true } }
             } label: {

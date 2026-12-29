@@ -300,6 +300,20 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
         return (try? JSONDecoder().decode(FrasesHilo.self, from: d))?.frases
     }
 
+    /// (29/12/2026) Mis avatares, y cambiar a uno (directo o por el iPhone).
+    @MainActor
+    func avatares() async -> [AvatarLilac]? {
+        if probarDirecto, let l = await Lilac.avatares(direccion) { return l }
+        guard let r = await mensaje(["pedir": "avatares"]), let d = r["json"] as? Data else { return nil }
+        return (try? JSONDecoder().decode(ListaAvatares.self, from: d))?.avatares
+    }
+
+    @MainActor
+    func ponerAvatar(_ id: String) async -> Bool {
+        if probarDirecto, await Lilac.ponerAvatar(direccion, id) { return true }
+        return ((await mensaje(["pedir": "avatar", "id": id]))?["ok"] as? Bool) == true
+    }
+
     /// (29/12/2026) Un hilo con mi pregunta, abierto aquí: visto (directo o por el iPhone).
     @MainActor
     func visto(_ chat: String) async {

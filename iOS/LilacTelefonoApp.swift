@@ -265,6 +265,15 @@ final class EnlaceTelefono: NSObject, ObservableObject, WCSessionDelegate {
                 let r = try? await Lilac.datos(d, "/m/reloj/hilos", espera: 5)
                 contestar?(r.flatMap { $0.1 == 200 ? ["json": $0.0] as [String: Any] : nil } ?? [:])
             }
+        case "avatares":
+            // (29/12/2026) La lista de mis avatares, para el reloj.
+            Task {
+                let r = try? await Lilac.datos(d, "/m/reloj/avatares", espera: 5)
+                contestar?(r.flatMap { $0.1 == 200 ? ["json": $0.0] as [String: Any] : nil } ?? [:])
+            }
+        case "avatar":
+            guard let id = m["id"] as? String, !id.isEmpty else { contestar?([:]); return }
+            Task { let ok = await Lilac.ponerAvatar(d, id); contestar?(["ok": ok]) }
         case "visto":
             // (29/12/2026) El reloj ha abierto un hilo con mi pregunta: ya visto.
             guard let chat = m["chat"] as? String, !chat.isEmpty else { contestar?([:]); return }

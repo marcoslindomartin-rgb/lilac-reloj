@@ -94,6 +94,14 @@ struct Hilo: Codable, Equatable, Identifiable {
     let t: Double?
 }
 struct ListaHilos: Codable { let hilos: [Hilo] }
+/// (29/12/2026) Mis avatares (GET /m/reloj/avatares); su miniatura, en /avatares/miniaturas/<id>.png.
+struct AvatarLilac: Codable, Equatable, Identifiable {
+    let id: String
+    let nombre: String
+    let actual: Bool?
+    let cuerpo: Bool?
+}
+struct ListaAvatares: Codable { let avatares: [AvatarLilac] }
 struct FraseHilo: Codable, Equatable, Identifiable {
     let quien: String
     let texto: String
@@ -207,6 +215,26 @@ enum Lilac {
         guard let res = try? await URLSession.shared.data(for: r) else { return false }
         return (res.1 as? HTTPURLResponse)?.statusCode == 200
     }
+
+    static func avatares(_ base: String) async -> [AvatarLilac]? {
+        guard let r = try? await datos(base, "/m/reloj/avatares", espera: 6), r.1 == 200 else { return nil }
+        return (try? JSONDecoder().decode(ListaAvatares.self, from: r.0))?.avatares
+    }
+
+    /// Cambiar de avatar (en el PC, y con él el reloj y el iPhone).
+    @discardableResult
+    static func ponerAvatar(_ base: String, _ id: String) async -> Bool {
+        guard let u = url(base, "/m/reloj/avatar"), let cuerpo = try? JSONSerialization.data(withJSONObject: ["id": id]) else { return false }
+        var r = URLRequest(url: u, timeoutInterval: 8)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.setValue("1", forHTTPHeaderField: "x-lilac-reloj")
+        r.httpBody = cuerpo
+        guard let res = try? await URLSession.shared.data(for: r) else { return false }
+        return (res.1 as? HTTPURLResponse)?.statusCode == 200
+    }
+
+    static func miniatura(_ base: String, _ id: String) -> URL? { url(base, "/avatares/miniaturas/\(id).png") }
 
     /// El saludo de la mañana: Lilac lo dice (una vez al día) y su voz llega como las demás.
     static func saludo(_ base: String) async -> Bool {

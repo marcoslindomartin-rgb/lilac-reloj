@@ -6,6 +6,7 @@
 //     cómo contestarle. La corona recorre la lista.
 // Las respuestas van a ese chat y a ningún otro (si el PC no lo encuentra, te lo digo).
 import SwiftUI
+import WatchKit
 
 /// Contestar a un chat, una sola vez por cosa (un toque doble no manda dos) y con lo que pasó.
 final class Respuestas: ObservableObject {
@@ -123,24 +124,37 @@ struct PanelHilos: View {
     @State private var frases: [FraseHilo] = []
     @State private var cargando = true
     @State private var leido = false
+    // (29/12/2026, Marcos: «¿se puede cambiar el avatar desde el reloj?».) La lista de mis avatares.
+    @State private var verAvatares = false
+    @State private var avatares: [AvatarLilac] = []
+    @State private var cambiando: String?
+    @State private var avisoAvatar: String?
 
     private static let lila = Color(red: 0.78, green: 0.66, blue: 1.0)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                if elegido != nil {
-                    Button { elegido = nil; frases = [] } label: { Image(systemName: "chevron.left").font(.system(size: 13, weight: .bold)) }
+                if elegido != nil || verAvatares {
+                    Button { elegido = nil; frases = []; verAvatares = false } label: { Image(systemName: "chevron.left").font(.system(size: 13, weight: .bold)) }
                         .buttonStyle(.plain).foregroundStyle(PanelHilos.lila)
                 }
-                Text(elegido?.titulo ?? "Hilos").font(.system(size: 13, weight: .semibold)).lineLimit(1).foregroundStyle(.white)
+                Text(verAvatares ? "Avatar" : (elegido?.titulo ?? "Hilos")).font(.system(size: 13, weight: .semibold)).lineLimit(1).foregroundStyle(.white)
                 Spacer(minLength: 0)
+                if elegido == nil, !verAvatares {
+                    Button {
+                        verAvatares = true
+                        Task { @MainActor in if let l = await enlace.avatares() { avatares = l } }
+                    } label: { Image(systemName: "person.crop.circle").font(.system(size: 16)) }
+                        .buttonStyle(.plain).foregroundStyle(PanelHilos.lila)
+                        .accessibilityLabel("Cambiar de avatar")
+                }
                 Button(action: cerrar) { Image(systemName: "xmark.circle.fill").font(.system(size: 16)) }
                     .buttonStyle(.plain).foregroundStyle(.white.opacity(0.7))
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
-                    if let h = elegido { detalle(h) } else { listaVista }
+                    if verAvatares { avataresVista } else if let h = elegido { detalle(h) } else { listaVista }
                 }
                 .padding(.bottom, 40)
             }
@@ -172,6 +186,41 @@ struct PanelHilos: View {
                 if let h = elegido, let f = await enlace.hilo(h.id), elegido?.id == h.id { frases = f; leido = true }
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
             }
+        }
+    }
+
+    /// Mis avatares: el de ahora marcado; al tocar otro, Lilac cambia (en el PC, aquí y en el iPhone).
+    @ViewBuilder private var avataresVista: some View {
+        if let a = avisoAvatar { Text(a).font(.system(size: 11)).foregroundStyle(.green) }
+        if avatares.isEmpty { Text("Mirando tus avatares…").font(.system(size: 12)).foregroundStyle(.white.opacity(0.65)) }
+        ForEach(avatares) { a in
+            Button {
+                guard cambiando == nil, a.actual != true else { return }
+                cambiando = a.id
+                avisoAvatar = nil
+                Task { @MainActor in
+                    let ok = await enlace.ponerAvatar(a.id)
+                    cambiando = nil
+                    if ok {
+                        avisoAvatar = "Cambio a \(a.nombre): llega en unos segundos."
+                        WKInterfaceDevice.current().play(.success)
+                        if let l = await enlace.avatares() { avatares = l }
+                    } else {
+                        avisoAvatar = "No he podido cambiar de avatar."
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: a.cuerpo == true ? "figure.stand" : "person.bust").font(.system(size: 11)).foregroundStyle(PanelHilos.lila)
+                    Text(a.nombre).font(.system(size: 13)).foregroundStyle(.white).lineLimit(1)
+                    Spacer(minLength: 0)
+                    if cambiando == a.id { ProgressView().scaleEffect(0.6) } else if a.actual == true { Image(systemName: "checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(.green) }
+                }
+                .padding(.vertical, 5).padding(.horizontal, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(a.actual == true ? 0.12 : 0.06)))
+            }
+            .buttonStyle(.plain)
         }
     }
 

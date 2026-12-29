@@ -502,8 +502,11 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
         let w = (nodo.parent ?? figura).simdConvertPosition(p, to: nil)
         let tv = tamVista
         if tv.width > 0, tv.height > 0, let cam = camara.camera {
-            let pr = simd_float4x4(cam.projectionTransform(withViewportSize: tv))
-            let c4 = pr * camara.simdWorldTransform.inverse * simd_float4(w, 1)
+            // (Con los tipos dichos y simd_mul: el Xcode 26.3 del Mac de macOS 15 no deducía bien el producto.)
+            let pr: simd_float4x4 = simd_float4x4(cam.projectionTransform(withViewportSize: tv))
+            let inv: simd_float4x4 = camara.simdWorldTransform.inverse
+            let punto = simd_float4(w.x, w.y, w.z, 1)
+            let c4: simd_float4 = simd_mul(pr, simd_mul(inv, punto))
             if c4.w > 0 {
                 let c = CGPoint(x: CGFloat((c4.x / c4.w + 1) / 2), y: CGFloat((1 - c4.y / c4.w) / 2))
                 candado.lock(); caraEnPantalla = c; candado.unlock()

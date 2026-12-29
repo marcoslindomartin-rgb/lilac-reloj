@@ -55,8 +55,10 @@ targets:
     # (La extensión de la isla va dentro, en PlugIns/.)
     dependencies:
       - target: LilacTelefonoIsla
-  # La extensión de widgets del iPhone: mi Live Activity (isla dinámica, pantalla bloqueada y StandBy). Sin grupo de
-  # apps ni otros permisos: lo que enseña se lo manda la app, y los botones (LiveActivityIntent) los ejecuta la app.
+  # La extensión de widgets del iPhone: mi Live Activity (isla dinámica, pantalla bloqueada y StandBy), lo que le manda
+  # la app; y (29/12/2026) mis widgets de la pantalla de inicio y de la bloqueada (lo que leen lo deja la app en el grupo
+  # de apps, con la cara del avatar) y, en iOS 18, el botón «Lilac» del centro de control. Los botones (App Intents) los
+  # ejecuta la app. (Todo en la misma extensión: así no hay otra que firmar al instalar.)
   LilacTelefonoIsla:
     type: app-extension
     platform: iOS

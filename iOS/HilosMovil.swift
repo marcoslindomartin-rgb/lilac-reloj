@@ -2,11 +2,11 @@
 //   · arriba, mis preguntas sin contestar (de /m/estado?reloj=1), con «Sí», «No», contestar con lo que quieras (el
 //     teclado tiene su dictado) o «Luego» (la escondo); un toque doble no manda dos respuestas;
 //   · la lista de los chats de ahora (GET /m/reloj/hilos): título, proyecto, lo que hago en él, un icono naranja si te
-//     pregunto algo y lo último que dije;
+//     pregunto algo y lo último que dije; (29/12/2026) los de la pregunta, primero;
 //   · al tocar uno, sus últimas frases (GET /m/reloj/hilo?id=) en burbujas, las tuyas a la derecha y las mías a la
 //     izquierda, y un campo para contestar a ESE chat («Enviado a…», o «No encuentro ese chat» si el PC no lo tiene).
-// Se refresca cada 5 s mientras está en pantalla. Las respuestas van con Lilac.dictar (chat: el del hilo, y un id
-// nuevo para que el PC no las lleve dos veces).
+// Se refresca cada 5 s mientras está en pantalla y al deslizar hacia abajo. Las respuestas van con Lilac.dictar (chat:
+// el del hilo, y un id nuevo para que el PC no las lleve dos veces).
 import SwiftUI
 
 /// Lo contestado desde la app (una vez por pregunta) y lo dejado para luego.
@@ -240,6 +240,11 @@ struct VistaHilosMovil: View {
         (vigia.estado?.reloj?.preguntas ?? []).filter { !respuestas.luego.contains($0.id) }.sorted { $0.at > $1.at }
     }
 
+    /// (29/12/2026) Los chats con mi pregunta (los del icono naranja), primero; dentro de cada grupo, como los manda el PC.
+    private var listaOrdenada: [Hilo] {
+        lista.filter { $0.pregunta != nil } + lista.filter { $0.pregunta == nil }
+    }
+
     var body: some View {
         Group {
             if let h = elegido { detalle(h) } else { listaVista }
@@ -247,7 +252,13 @@ struct VistaHilosMovil: View {
         .onReceive(PeticionHilo.shared.$sid) { s in
             guard let s else { return }
             PeticionHilo.shared.sid = nil
-            abrirPorId(s)
+            // (29/12/2026) Vacío: la lista (lilacreloj://hilos, desde mis widgets sin pregunta).
+            if s.isEmpty {
+                elegidoId = nil
+                frases = []
+            } else {
+                abrirPorId(s)
+            }
         }
         .task(id: elegidoId) {
             // La lista y, si hay uno abierto, sus frases: ya y cada 5 s mientras se vea.
@@ -309,7 +320,7 @@ struct VistaHilosMovil: View {
                     Text(cargando ? "Mirando los chats…" : sinConexion ? "Sin conexión con el PC." : "No hay chats de estos días.")
                         .foregroundStyle(.secondary)
                 }
-                ForEach(lista) { h in
+                ForEach(listaOrdenada) { h in
                     Button { abrir(h) } label: { FilaHilo(hilo: h) }
                         .buttonStyle(.plain)
                 }
@@ -320,7 +331,11 @@ struct VistaHilosMovil: View {
             }
         }
         .listStyle(.insetGrouped)
-        .refreshable { await cargar() }
+        // Deslizar hacia abajo: mis preguntas (el estado) y los chats, ya.
+        .refreshable {
+            await vigia.pedirYa()
+            await cargar()
+        }
     }
 
     // MARK: Un hilo
@@ -357,6 +372,11 @@ struct VistaHilosMovil: View {
                     .padding(.vertical, 10)
                 }
                 .scrollDismissesKeyboard(.interactively)
+                // (29/12/2026) Deslizar hacia abajo: lo último de este chat y mi pregunta, ya.
+                .refreshable {
+                    await vigia.pedirYa()
+                    if let f = await Lilac.hilo(dir, h.id), elegidoId == h.id { frases = f }
+                }
                 .onChange(of: frases) { _, _ in withAnimation { sv.scrollTo("fin", anchor: .bottom) } }
             }
             barra(h)

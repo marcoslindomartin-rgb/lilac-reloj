@@ -2,6 +2,7 @@
 // (GET /m/estado?reloj=1) cada 2 s mientras la app esté viva (delante o, fuera, con la ventana flotante abierta, que
 // la mantiene viva); con él, mi movimiento y mi cara a la ventana, la isla al día y, si cambio de avatar en el PC, su
 // paquete al almacén del iPhone. Sin la dirección, nada. (El relevo con el reloj va aparte, en EnlaceTelefono.)
+// (29/12/2026) Y mis widgets al día (EscritorWidget, en WidgetsMovil.swift: él decide cuándo recargarlos).
 import Foundation
 import UIKit
 
@@ -36,6 +37,9 @@ final class VigiaMovil: ObservableObject {
         }
     }
 
+    /// (29/12/2026) Ya, sin esperar a la próxima vuelta (al deslizar para recargar los hilos).
+    func pedirYa() async { await paso() }
+
     private func paso() async {
         let d = dir
         guard !d.isEmpty else { return }
@@ -48,6 +52,7 @@ final class VigiaMovil: ObservableObject {
             comprobarPaquete(e, d)
             await ActividadMovil.shared.recibir(e)
             EsferaReloj.avisar(e)
+            EscritorWidget.recibir(e)
         } else if let u = ultima, ahora.timeIntervalSince(u) < 30 {
             // (Un fallo suelto: me quedo con lo último un rato.)
         } else {

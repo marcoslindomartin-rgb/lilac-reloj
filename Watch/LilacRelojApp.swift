@@ -13,13 +13,8 @@ struct LilacRelojApp: App {
                 // (La fecha, en español: «sáb, 27 dic».)
                 .environment(\.locale, Locale(identifier: "es_ES"))
         }
-        // (Mi esfera al día con la app cerrada: cada ~15 min pido el estado; y lo que mande el iPhone, al llegar.)
-        .backgroundTask(.appRefresh) { _ in
-            await Esfera.refrescoEnFondo()
-        }
-        .backgroundTask(.watchConnectivity) {
-            _ = await MainActor.run { Enlace.shared }
-            for _ in 0..<20 where WCSession.default.hasContentPending { try? await Task.sleep(nanoseconds: 250_000_000) }
-        }
+        // (29/12/2026, Marcos: «sale el icono de cargando y se cierra», sin informe de fallo: watchOS la cerraba. Fuera las
+        // tareas en segundo plano de la 0.8.0 (refresco cada 15 min y la de WatchConnectivity): la esfera se pone al día
+        // con la app abierta y con lo que le manda el iPhone.)
     }
 }

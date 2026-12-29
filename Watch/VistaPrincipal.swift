@@ -170,7 +170,7 @@ struct VistaPrincipal: View {
             if nueva == .active {
                 alVolver()
             } else if nueva == .background {
-                VozReloj.shared.callar(); Muneca.shared.apagar(); Esfera.programar()
+                VozReloj.shared.callar(); Muneca.shared.apagar()
             } else if nueva == .inactive, !atenuada {
                 // (Sin «Siempre activa», bajar la muñeca deja la app inactiva sin atenuar: lo mismo que al atenuar.)
                 if Muneca.shared.tapada() { VozReloj.shared.callar() }
@@ -188,14 +188,18 @@ struct VistaPrincipal: View {
             }
         }
         .onAppear {
-            _ = CajaNegra.shared; Muneca.shared.encender(); _ = Medidor.shared
+            CajaNegra.shared.apunta("vista: aparece")
+            Muneca.shared.encender(); _ = Medidor.shared
             focoZoom = true
             if UserDefaults.standard.bool(forKey: "pruebaHilos") { hilos = true }
         }
         .task(id: claveFigura) { cargarFigura() }
         .task(id: visible) {
             // Cada segundo mientras me ves (para ir a la vez que el PC); con la muñeca bajada, cada minuto.
+            var vuelta = 0
             while !Task.isCancelled {
+                vuelta += 1
+                if vuelta <= 60, vuelta % 10 == 0 { CajaNegra.shared.apunta("latido \(vuelta)") }
                 // (Con mi voz puesta y viéndome: el PC lo sabe, y calla si no lo estás usando.)
                 enlace.oye = visible && VozReloj.shared.activa
                 await enlace.actualizar()
@@ -211,7 +215,10 @@ struct VistaPrincipal: View {
                     }
                 }
                 // (Sin el PC ni el iPhone, cada 5 s: no se amontonan los intentos ni se gasta batería en balde.)
-                try? await Task.sleep(nanoseconds: UInt64((!visible ? 60 : enlace.sinNadie ? 5 : 1) * 1_000_000_000))
+                // (29/12/2026: en UInt64 desde el principio. En el Ultra 1 Int es de 32 bits y 5 × 1.000.000.000 no cabe: la app se cerraba al no
+                // tener conexión o con la muñeca bajada; lo dijo el informe del iPhone.)
+                let espera: UInt64 = !visible ? 60 : enlace.sinNadie ? 5 : 1
+                try? await Task.sleep(nanoseconds: espera * 1_000_000_000)
             }
         }
     }
@@ -333,6 +340,7 @@ struct VistaPrincipal: View {
         let anterior = figura
         if anterior != nil { figura = nil }
         defer { _ = anterior }
+        if v.tiene3D { CajaNegra.shared.apunta("figura de \(v.avatar): cargo") }
         guard v.tiene3D, let fig = Figura3D(avatar: v.avatar, indice: v.indice) else {
             if v.tiene3D { CajaNegra.shared.apunta("figura de \(v.avatar): no se pudo cargar") }
             return

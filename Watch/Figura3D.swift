@@ -458,7 +458,8 @@ final class Figura3D: NSObject, SCNSceneRendererDelegate, Repertorio {
         if h.sonando, let t = h.texto, !t.isEmpty, morfos["o"] != nil || morfos["e"] != nil {
             if t != vocalesDe { vocalesDe = t; vocales = Array(t.lowercased().folding(options: .diacriticInsensitive, locale: nil).filter { "aeiou".contains($0) }) }
             if !vocales.isEmpty {
-                let v = vocales[min(vocales.count - 1, max(0, Int(h.progreso * Double(vocales.count))))]
+                let pr = h.progreso.isFinite ? min(max(h.progreso, 0), 1) : 0
+                let v = vocales[min(vocales.count - 1, max(0, Int(pr * Double(vocales.count))))]
                 if v == "o" || v == "u" { meta["o"] = n * 0.9; abre = 0.55 } else if v == "e" || v == "i" { meta["e"] = n * 0.8; abre = 0.55 }
             }
         }

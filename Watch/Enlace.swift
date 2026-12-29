@@ -326,6 +326,12 @@ final class Enlace: NSObject, ObservableObject, WCSessionDelegate {
 
     func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
         if let d = session.receivedApplicationContext["direccion"] as? String, !d.isEmpty { guardar(d) }
+        // (La caja negra de la vez anterior, al iPhone ya: la cola de WatchConnectivity la entrega aunque yo me cierre.)
+        if activationState == .activated, let r = CajaNegra.shared.cierrePendiente() {
+            session.transferUserInfo(["cierre": r, "app": CajaNegra.version])
+            CajaNegra.shared.cierreEnviado()
+            CajaNegra.shared.apunta("caja negra: al iPhone")
+        }
     }
 
     /// La esfera que me manda el iPhone (transferCurrentComplicationUserInfo): a la complicación.

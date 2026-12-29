@@ -181,6 +181,16 @@ final class EnlaceTelefono: NSObject, ObservableObject, WCSessionDelegate {
 
     // MARK: WCSessionDelegate
     func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {}
+
+    /// (29/12/2026) La caja negra del reloj (se cerró de golpe la vez anterior): a Lilac, como informe de cierre.
+    func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        guard let r = userInfo["cierre"] as? [String] else { return }
+        let datos: [String: Any] = ["tipo": "cierre", "registro": r, "app": userInfo["app"] as? String ?? "", "por": "iPhone"]
+        guard let j = try? JSONSerialization.data(withJSONObject: datos) else { return }
+        let d = dir
+        guard !d.isEmpty else { return }
+        Task { await Lilac.informar(d, j) }
+    }
     func sessionDidBecomeInactive(_ session: WCSession) {}
     func sessionDidDeactivate(_ session: WCSession) { WCSession.default.activate() }
 

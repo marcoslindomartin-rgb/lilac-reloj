@@ -232,10 +232,12 @@ final class Flotante: NSObject, ObservableObject, @unchecked Sendable {
         reloj = t
     }
 
-    /// ¿Lo grabado? Si lo pides (pruebas), si la GPU acaba de fallar o si, fuera de la app, ya se sabe que falla.
+    /// ¿Lo grabado? Si lo pides (pruebas), si la GPU acaba de fallar o, siempre, con la app fuera. (29/12/2026, Marcos:
+    /// «sale, pero en negro»: en su iPhone, fuera de la app, la GPU no da error, dibuja en negro sin avisar; así que fuera
+    /// de la app no se le pide nada a la GPU.)
     private func conGrabado() -> Bool {
         if gpuBloqueada || UserDefaults.standard.bool(forKey: Flotante.claveGrabado) { return true }
-        return !estado.app && gpuFondoRecordada
+        return !estado.app
     }
 
     private func tic() {
@@ -350,7 +352,8 @@ final class Flotante: NSObject, ObservableObject, @unchecked Sendable {
     /// Lo grabado: el fotograma que toca (si cambia), con la CPU.
     private func cuadroGrabado(_ fig: FiguraMovil, _ ahora: Date) {
         guard let g = grabacion, g.tiene(fig.indice.reposo) else {
-            // (Aún no hay nada grabado: se queda el último fotograma; cada medio segundo, otra vez el mismo.)
+            // (Aún no hay nada grabado: mi foto quieta del paquete, no el negro.)
+            cuadroQuieta(fig, ahora)
             return
         }
         guard let p = animador.posicion(ahora, rep: g, sigoAlPC: fig.sigoAlPC) else { return }
@@ -367,6 +370,33 @@ final class Flotante: NSObject, ObservableObject, @unchecked Sendable {
               let img = g.imagen(c), let pb = bufferCPU(img) else { return }
         ultimoCuadro = c
         mostrar(pb)
+    }
+
+    /// Sin nada grabado aún: la foto quieta de mi avatar (la del paquete), encajada en la ventana; cada medio segundo.
+    private var quieta: (avatar: String, buffer: CVPixelBuffer)?
+    private func cuadroQuieta(_ fig: FiguraMovil, _ ahora: Date) {
+        guard ahora.timeIntervalSince(ultimoOrbe) > 0.5 else { return }
+        ultimoOrbe = ahora
+        if quieta?.avatar != fig.avatar {
+            let nombre = fig.indice.quieta ?? "quieta.jpg"
+            if let img = UIImage(contentsOfFile: AlmacenMovil.shared.url(fig.avatar, nombre).path), let cg = Flotante.encajar(img, Flotante.chico.w, Flotante.chico.h), let pb = bufferCPU(cg) {
+                quieta = (fig.avatar, pb)
+            }
+        }
+        if let q = quieta, q.avatar == fig.avatar { mostrar(q.buffer) } else { cuadroOrbe(ahora) }
+    }
+
+    /// Una imagen encajada (entera, sobre negro) en w×h.
+    static func encajar(_ img: UIImage, _ w: Int, _ h: Int) -> CGImage? {
+        let f = UIGraphicsImageRendererFormat.default()
+        f.scale = 1
+        let r = UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: f)
+        let k = min(CGFloat(w) / max(img.size.width, 1), CGFloat(h) / max(img.size.height, 1))
+        let s = CGSize(width: img.size.width * k, height: img.size.height * k)
+        return r.image { c in
+            UIColor.black.setFill(); c.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            img.draw(in: CGRect(x: (CGFloat(w) - s.width) / 2, y: (CGFloat(h) - s.height) / 2, width: s.width, height: s.height))
+        }.cgImage
     }
 
     /// Sin avatar aún: el orbe lila (dibujado una vez), cada medio segundo.

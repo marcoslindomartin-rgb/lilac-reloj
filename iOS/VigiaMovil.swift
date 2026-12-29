@@ -47,6 +47,7 @@ final class VigiaMovil: ObservableObject {
             Flotante.shared.recibir(e, recibido: ahora)
             comprobarPaquete(e, d)
             await ActividadMovil.shared.recibir(e)
+            EsferaReloj.avisar(e)
         } else if let u = ultima, ahora.timeIntervalSince(u) < 30 {
             // (Un fallo suelto: me quedo con lo último un rato.)
         } else {

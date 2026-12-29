@@ -201,7 +201,7 @@ jobs:
       - name: El iPhone con un PC de prueba, y capturas
         if: matrix.mac == 'macos-26' || matrix.mac == 'macos-15-intel'
         continue-on-error: true
-        timeout-minutes: 15
+        timeout-minutes: 22
         run: |
           set -e
           U=${{ steps.iphone.outputs.udid }}
@@ -212,11 +212,24 @@ jobs:
           pip3 install --break-system-packages pillow >/dev/null 2>&1 || pip3 install pillow || true
           # El «PC»: el paquete dibujado y un estado fijo (python -m http.server no mira la consulta ?reloj=1).
           python3 herramientas/paquete-demo.py servidor/m/reloj/demo
-          printf '%s' '{"estado":{"mode":"tool","tool":"Bash","titulo":"Repaso del plan"},"avatar":"demo","reloj":{"mov":{"id":"standing-greeting","s":1.0,"bucle":false},"paquete":{"avatar":"demo","listo":true,"clave":"demo"},"cara":{"nombre":"sonrisa","id":1},"pensando":false,"resumen":{"tareas":3,"minutos":95,"haciendo":["Repaso del plan"],"sinContestar":1},"preguntas":[{"sid":"prueba-1","chat":"Repaso del plan","tipo":"permiso","texto":"¿Sigo con el siguiente paso del plan?","at":1767000000,"responder":true}]},"voces":[]}' > servidor/m/estado
+          # (29/12/2026) Con horas de ahora (en milisegundos, como Lilac), para que «hace…» diga algo con sentido; y una
+          # frase que estoy diciendo (los subtítulos de Inicio).
+          AHORA=$(date +%s)
+          ms() { echo $(( (AHORA - $1) * 1000 )); }
+          cat > servidor/m/estado <<EOF
+          {"estado":{"mode":"tool","tool":"Bash","titulo":"Repaso del plan"},"avatar":"demo","reloj":{"mov":{"id":"standing-greeting","s":1.0,"bucle":false},"dice":{"texto":"Ya casi lo tengo: me falta el último paso.","hace":1},"paquete":{"avatar":"demo","listo":true,"clave":"demo"},"cara":{"nombre":"sonrisa","id":1},"pensando":false,"resumen":{"tareas":3,"minutos":95,"haciendo":["Repaso del plan"],"sinContestar":1},"preguntas":[{"sid":"prueba-1","chat":"Repaso del plan","tipo":"permiso","texto":"¿Sigo con el siguiente paso del plan?","at":$(ms 150),"responder":true}]},"voces":[]}
+          EOF
           # (Y los hilos: la lista y las frases de uno; el servidor no mira ?id=, así que siempre son las de «prueba-1».)
           # (29/12/2026) El de la pregunta, «prueba-1», va segundo: en la app tiene que salir el primero.
-          printf '%s' '{"hilos":[{"id":"prueba-2","titulo":"Informe semanal","proyecto":"Pruebas","mode":"","abierto":true,"ultima":"El informe está listo en la carpeta del proyecto.","t":1766990000},{"id":"prueba-1","titulo":"Repaso del plan","proyecto":"Pruebas","mode":"tool","abierto":true,"pregunta":"¿Sigo con el siguiente paso del plan?","tipo":"permiso","ultima":"He revisado los tres primeros pasos; el cuarto necesita tu permiso.","t":1767000000},{"id":"prueba-3","titulo":"Lilac en el iPhone","proyecto":"Lilac","mode":"done","abierto":false,"ultima":"La ventana flotante ya compila.","t":1766980000}]}' > servidor/m/reloj/hilos
-          printf '%s' '{"id":"prueba-1","frases":[{"quien":"tu","texto":"Repasa el plan y dime qué falta.","t":1766999000},{"quien":"yo","texto":"He revisado los tres primeros pasos: están bien. El cuarto cambia archivos del proyecto.","t":1766999500},{"quien":"yo","texto":"¿Sigo con el siguiente paso del plan?","t":1767000000}]}' > servidor/m/reloj/hilo
+          cat > servidor/m/reloj/hilos <<EOF
+          {"hilos":[{"id":"prueba-2","titulo":"Informe semanal","proyecto":"Pruebas","mode":"","abierto":true,"ultima":"El informe está listo en la carpeta del proyecto.","t":$(ms 3600)},{"id":"prueba-1","titulo":"Repaso del plan","proyecto":"Pruebas","mode":"tool","abierto":true,"pregunta":"¿Sigo con el siguiente paso del plan?","tipo":"permiso","ultima":"He revisado los tres primeros pasos; el cuarto necesita tu permiso.","t":$(ms 150)},{"id":"prueba-3","titulo":"Lilac en el iPhone","proyecto":"Lilac","mode":"done","abierto":false,"ultima":"La ventana flotante ya compila.","t":$(ms 7200)},{"id":"prueba-4","titulo":"Presupuesto de la obra","proyecto":"Pruebas","mode":"thinking","abierto":true,"ultima":"Estoy mirando las partidas que faltan.","t":$(ms 40)}]}
+          EOF
+          cat > servidor/m/reloj/hilo <<EOF
+          {"id":"prueba-1","frases":[{"quien":"tu","texto":"Repasa el plan y dime qué falta.","t":$(ms 900)},{"quien":"yo","texto":"He revisado los tres primeros pasos: están bien. El cuarto cambia archivos del proyecto.","t":$(ms 600)},{"quien":"yo","texto":"¿Sigo con el siguiente paso del plan?","t":$(ms 150)}]}
+          EOF
+          # (29/12/2026) Mis avatares de prueba (la hoja «Avatar» de Inicio), con sus miniaturas.
+          python3 herramientas/avatares-demo.py servidor
+          python3 -c "import json; [json.load(open(f, encoding='utf-8')) for f in ['servidor/m/estado','servidor/m/reloj/hilos','servidor/m/reloj/hilo','servidor/m/reloj/avatares']]; print('JSON de prueba, bien')"
           nohup python3 -m http.server 8765 --bind 127.0.0.1 --directory servidor > servidor.log 2>&1 &
           sleep 2
           curl -s http://127.0.0.1:8765/m/estado | head -c 120; echo
@@ -256,9 +269,35 @@ jobs:
           xcrun simctl terminate "$U" "$ID" || true
           xcrun simctl spawn "$U" defaults delete "$ID" pruebaHilo || true
           # 4c. (29/12/2026) La lista de hilos: el de mi pregunta, el primero (en el «PC» va segundo).
+          xcrun simctl spawn "$U" defaults write "$ID" pruebaPestana hilos
           xcrun simctl launch "$U" "$ID"
           sleep 8; foto 4c-hilos-lista
           xcrun simctl terminate "$U" "$ID" || true
+          xcrun simctl spawn "$U" defaults delete "$ID" pruebaPestana || true
+          # 4e. (29/12/2026, diseño nuevo) Inicio, bajando hasta «Mis chats».
+          xcrun simctl spawn "$U" defaults write "$ID" pruebaInicioAbajo -bool true
+          xcrun simctl launch "$U" "$ID"
+          sleep 9; foto 4e-inicio-chats
+          xcrun simctl terminate "$U" "$ID" || true
+          xcrun simctl spawn "$U" defaults delete "$ID" pruebaInicioAbajo || true
+          # 4f. La hoja de mis avatares (la del botón «Avatar»), con sus miniaturas.
+          xcrun simctl spawn "$U" defaults write "$ID" pruebaAvatares -bool true
+          xcrun simctl launch "$U" "$ID"
+          sleep 8; foto 4f-avatares
+          xcrun simctl terminate "$U" "$ID" || true
+          xcrun simctl spawn "$U" defaults delete "$ID" pruebaAvatares || true
+          # 4g. «Háblame» (escribes o dictas y lo llevo yo al chat que toque).
+          xcrun simctl spawn "$U" defaults write "$ID" pruebaHablarme -bool true
+          xcrun simctl launch "$U" "$ID"
+          sleep 7; foto 4g-hablarme
+          xcrun simctl terminate "$U" "$ID" || true
+          xcrun simctl spawn "$U" defaults delete "$ID" pruebaHablarme || true
+          # 4h. La pestaña Reloj (la dirección de Lilac, el reloj y este iPhone).
+          xcrun simctl spawn "$U" defaults write "$ID" pruebaPestana reloj
+          xcrun simctl launch "$U" "$ID"
+          sleep 7; foto 4h-reloj
+          xcrun simctl terminate "$U" "$ID" || true
+          xcrun simctl spawn "$U" defaults delete "$ID" pruebaPestana || true
           # 4d. Mis widgets, dibujados en la app con lo que sé del «PC» (pequeño y mediano; los de la pantalla bloqueada;
           #     sin pregunta; y pasadas 2 h sin noticias). En el simulador no se pueden poner de verdad sin dedo.
           xcrun simctl spawn "$U" defaults write "$ID" pruebaWidgets -bool true

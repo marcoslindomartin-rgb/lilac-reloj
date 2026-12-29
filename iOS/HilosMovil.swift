@@ -1,10 +1,13 @@
 // Los hilos en el iPhone (29/12/2026), como en el reloj (Watch/VistaHilos.swift, que no se toca):
 //   · arriba, mis preguntas sin contestar (de /m/estado?reloj=1), con «Sí», «No», contestar con lo que quieras (el
-//     teclado tiene su dictado) o «Luego» (la escondo); un toque doble no manda dos respuestas;
-//   · la lista de los chats de ahora (GET /m/reloj/hilos): título, proyecto, lo que hago en él, un icono naranja si te
-//     pregunto algo y lo último que dije; (29/12/2026) los de la pregunta, primero;
-//   · al tocar uno, sus últimas frases (GET /m/reloj/hilo?id=) en burbujas, las tuyas a la derecha y las mías a la
-//     izquierda, y un campo para contestar a ESE chat («Enviado a…», o «No encuentro ese chat» si el PC no lo tiene).
+//     micro abre el campo: el teclado tiene su dictado) o «Luego» (la escondo); un toque doble no manda dos respuestas;
+//   · la lista de los chats de ahora (GET /m/reloj/hilos): título, proyecto, lo que hago en él, un punto ámbar si te
+//     pregunto algo y lo último que dije; los de la pregunta, primero; con buscador;
+//   · al tocar uno, sus últimas frases (GET /m/reloj/hilo?id=) en burbujas, las tuyas a la derecha (gris oscuro) y las
+//     mías a la izquierda (violeta), y un campo para contestar a ESE chat («Enviado a…», o «No encuentro ese chat» si
+//     el PC no lo tiene). Abrir uno con mi pregunta la marca como vista (Lilac.visto).
+// (29/12/2026, diseño nuevo, Marcos: «el interface es feísimo y básico») La pestaña «Hilos», oscura, con tarjetas; la
+// lista la comparte con «Mis chats» de Inicio (AlmacenHilos).
 // Se refresca cada 5 s mientras está en pantalla y al deslizar hacia abajo. Las respuestas van con Lilac.dictar (chat:
 // el del hilo, y un id nuevo para que el PC no las lleve dos veces).
 import SwiftUI
@@ -52,6 +55,7 @@ final class RespuestasMovil: ObservableObject {
     }
 }
 
+
 enum TextosHilos {
     static func modo(_ m: String?) -> String {
         switch m ?? "" {
@@ -71,23 +75,27 @@ enum TextosHilos {
         case "typing", "writing": return "pencil"
         case "done": return "checkmark.circle.fill"
         case "error": return "exclamationmark.triangle.fill"
-        default: return "circle"
+        default: return "text.bubble.fill"
         }
     }
 
     static func color(_ m: String?) -> Color {
         switch m ?? "" {
-        case "thinking", "tool", "typing", "writing": return ColoresIsla.lila
-        case "done": return Color(red: 0.35, green: 0.75, blue: 0.55)
-        case "error": return .orange
-        default: return .secondary
+        case "thinking", "tool", "typing", "writing": return Tema.lilaClaro
+        case "done": return Tema.verdeClaro
+        case "error": return Tema.rojo
+        default: return Tema.secundario
         }
     }
+
+    /// ¿Hago algo ahora en ese chat? (Su icono late.)
+    static func vivo(_ m: String?) -> Bool { ["thinking", "tool", "typing", "writing"].contains(m ?? "") }
 
     /// «hace 5 min», si sé cuándo (en segundos o en milisegundos).
     static func cuando(_ t: Double?) -> String? {
         guard let t, t > 0 else { return nil }
         let f = RelativeDateTimeFormatter()
+        f.locale = Locale(identifier: "es_ES")
         f.unitsStyle = .short
         return f.localizedString(for: Date(timeIntervalSince1970: t > 1e12 ? t / 1000 : t), relativeTo: Date())
     }
@@ -104,151 +112,303 @@ enum TextosHilos {
     }
 }
 
-/// Una pregunta mía: «Sí», «No», contestarme lo que quieras o «Luego».
+/// Una pregunta mía, en ámbar: «Sí», «No», el micro (contéstame lo que quieras, con el dictado del teclado) o «Luego».
 struct TarjetaPreguntaMovil: View {
     @ObservedObject private var respuestas = RespuestasMovil.shared
     let pregunta: EstadoLilac.Pregunta
     @State private var texto = ""
+    @State private var escribir = false
+    @FocusState private var foco: Bool
+
+    init(pregunta: EstadoLilac.Pregunta) { self.pregunta = pregunta }
+
+    private var forma: RoundedRectangle { RoundedRectangle(cornerRadius: 24, style: .continuous) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "questionmark.bubble.fill").foregroundStyle(.orange)
-                Text(pregunta.chat).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Image(systemName: pregunta.tipo == "permiso" ? "hand.raised.fill" : "questionmark.bubble.fill")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Tema.ambar)
+                    .symbolEffect(.pulse, isActive: respuestas.hechas[pregunta.id] == nil)
+                Text(pregunta.tipo == "permiso" ? "Necesito tu permiso" : "Te pregunto")
+                    .font(Tema.letra(.subheadline, .bold))
+                    .foregroundStyle(Tema.ambarTitulo)
+                Spacer(minLength: 4)
+                if let c = TextosHilos.cuando(pregunta.at) {
+                    Text(c)
+                        .font(Tema.letra(.caption))
+                        .foregroundStyle(Tema.ambarTitulo.opacity(0.6))
+                }
             }
-            Text(TextosHilos.pregunta(pregunta))
-                .font(.body)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(TextosHilos.pregunta(pregunta))
+                    .font(Tema.letra(.title3, .semibold))
+                    .foregroundStyle(Tema.texto)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(pregunta.chat)
+                    .font(Tema.letra(.footnote))
+                    .foregroundStyle(Tema.ambarTitulo.opacity(0.65))
+                    .lineLimit(1)
+            }
             if let h = respuestas.hechas[pregunta.id] {
-                Text(h.texto).font(.footnote).foregroundStyle(h.ok ? Color.green : Color.orange)
+                Label(h.texto, systemImage: h.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .font(Tema.letra(.subheadline, .semibold))
+                    .foregroundStyle(h.ok ? Tema.verdeClaro : Tema.ambarTitulo)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else if pregunta.responder == true {
-                HStack(spacing: 8) {
-                    Button { respuestas.responder(pregunta, "Sí") } label: { Label("Sí", systemImage: "checkmark").foregroundStyle(.white) }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Color(red: 0.3, green: 0.65, blue: 0.45))
-                    Button { respuestas.responder(pregunta, "No") } label: { Label("No", systemImage: "xmark") }
-                        .buttonStyle(.bordered)
-                    Spacer(minLength: 0)
-                    Button("Luego") { respuestas.ponerLuego(pregunta.id) }
-                        .buttonStyle(.borderless)
-                        .font(.footnote)
-                }
-                HStack(spacing: 8) {
-                    TextField("O contéstame lo que quieras…", text: $texto)
-                        .textFieldStyle(.roundedBorder)
-                        .submitLabel(.send)
-                        .onSubmit { respuestas.responder(pregunta, texto) }
-                    Button { respuestas.responder(pregunta, texto) } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }
-                        .buttonStyle(.borderless)
-                        .tint(ColoresIsla.lila)
-                        .disabled(texto.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
+                botones
+                if escribir { campo.transition(.move(edge: .top).combined(with: .opacity)) }
             } else {
-                HStack {
-                    Text(pregunta.tipo == "permiso" ? "Los permisos, en la app de Claude." : "Ese chat no está abierto en el PC: contéstame allí.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                    Button("Luego") { respuestas.ponerLuego(pregunta.id) }
-                        .buttonStyle(.borderless)
-                        .font(.footnote)
+                HStack(alignment: .firstTextBaseline) {
+                    Label(pregunta.tipo == "permiso" ? "Los permisos, en la app de Claude." : "Ese chat no está abierto en el PC: contéstame allí.",
+                          systemImage: "info.circle")
+                        .font(Tema.letra(.footnote))
+                        .foregroundStyle(Tema.ambarTitulo.opacity(0.75))
+                    Spacer(minLength: 4)
+                    luego
                 }
             }
         }
-        .padding(.vertical, 4)
+        .padding(18)
+        .background(forma.fill(LinearGradient(colors: [Color(hex: 0x36250F), Tema.ambarFondo], startPoint: .topLeading, endPoint: .bottomTrailing)))
+        .overlay(forma.strokeBorder(Tema.ambar.opacity(0.3), lineWidth: 1))
+        .shadow(color: Tema.ambar.opacity(0.12), radius: 18, y: 8)
+        .animation(Tema.muelle, value: escribir)
+        .animation(Tema.muelle, value: respuestas.hechas[pregunta.id]?.texto)
+        .sensoryFeedback(.success, trigger: respuestas.hechas[pregunta.id]?.ok == true)
+    }
+
+    private var botones: some View {
+        HStack(spacing: 10) {
+            Button { respuestas.responder(pregunta, "Sí") } label: {
+                Label("Sí", systemImage: "checkmark")
+                    .font(Tema.letra(.body, .bold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .background(Capsule().fill(Tema.verde))
+            }
+            Button { respuestas.responder(pregunta, "No") } label: {
+                Label("No", systemImage: "xmark")
+                    .font(Tema.letra(.body, .bold))
+                    .foregroundStyle(Tema.texto)
+                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .background(Capsule().fill(Color.white.opacity(0.1)))
+            }
+            Button {
+                escribir.toggle()
+                foco = escribir
+            } label: {
+                Image(systemName: escribir ? "keyboard.chevron.compact.down" : "mic.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Tema.ambarTitulo)
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width: 46, height: 46)
+                    .background(Circle().fill(Tema.ambar.opacity(escribir ? 0.34 : 0.18)))
+            }
+            .accessibilityLabel("Contestar con lo que quieras")
+            luego
+        }
+        .buttonStyle(EstiloPulsar())
+    }
+
+    private var luego: some View {
+        Button("Luego") { withAnimation(Tema.muelle) { respuestas.ponerLuego(pregunta.id) } }
+            .font(Tema.letra(.subheadline, .semibold))
+            .foregroundStyle(Tema.ambarTitulo.opacity(0.75))
+            .padding(.horizontal, 2)
+            .buttonStyle(EstiloPulsar())
+    }
+
+    private var campo: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                TextField("", text: $texto, prompt: Text("Contéstame lo que quieras…").foregroundStyle(Tema.ambarTitulo.opacity(0.45)))
+                    .focused($foco)
+                    .font(Tema.letra(.body))
+                    .foregroundStyle(Tema.texto)
+                    .submitLabel(.send)
+                    .onSubmit { responderTexto() }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 11)
+                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.black.opacity(0.28)))
+                Button { responderTexto() } label: {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(Tema.ambarFondo)
+                        .frame(width: 42, height: 42)
+                        .background(Circle().fill(vacio ? Tema.ambarTitulo.opacity(0.3) : Tema.ambarTitulo))
+                }
+                .buttonStyle(EstiloPulsar())
+                .disabled(vacio)
+            }
+            Label("Con el micro del teclado me lo puedes dictar.", systemImage: "mic")
+                .font(Tema.letra(.caption))
+                .foregroundStyle(Tema.ambarTitulo.opacity(0.55))
+        }
+    }
+
+    private var vacio: Bool { texto.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    private func responderTexto() {
+        guard !vacio else { return }
+        foco = false
+        respuestas.responder(pregunta, texto)
     }
 }
 
-/// Un chat en la lista.
+/// Un chat en la lista: su icono, el título, el proyecto y cuándo; un punto ámbar si te pregunto algo y, en la lista
+/// completa, lo último que dije.
 struct FilaHilo: View {
     let hilo: Hilo
+    var compacta = false
+
+    private var subtitulo: String {
+        [hilo.proyecto, hilo.abierto == false && !compacta ? "cerrado en el PC" : nil, TextosHilos.cuando(hilo.t)]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: TextosHilos.icono(hilo.mode))
-                .foregroundStyle(TextosHilos.color(hilo.mode))
-                .frame(width: 20)
-                .padding(.top, 2)
+        HStack(alignment: compacta ? .center : .top, spacing: 12) {
+            IconoModo(modo: hilo.mode, tamano: compacta ? 36 : 40)
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(hilo.titulo).font(.body.weight(.medium)).foregroundStyle(.primary).lineLimit(1)
-                    Spacer(minLength: 0)
-                    if hilo.pregunta != nil { Image(systemName: "questionmark.circle.fill").foregroundStyle(.orange) }
-                }
-                Text([hilo.proyecto, TextosHilos.modo(hilo.mode), hilo.abierto == false ? "cerrado en el PC" : nil, TextosHilos.cuando(hilo.t)]
-                    .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text(hilo.titulo)
+                    .font(Tema.letra(.body, .semibold))
+                    .foregroundStyle(Tema.texto)
                     .lineLimit(1)
-                if let u = hilo.ultima, !u.isEmpty {
-                    Text(u).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                if !subtitulo.isEmpty {
+                    Text(subtitulo)
+                        .font(Tema.letra(.footnote))
+                        .foregroundStyle(Tema.secundario)
+                        .lineLimit(1)
+                }
+                if !compacta, let u = hilo.ultima, !u.isEmpty {
+                    Text(u)
+                        .font(Tema.letra(.subheadline))
+                        .foregroundStyle(Tema.texto.opacity(0.7))
+                        .lineLimit(2)
+                        .padding(.top, 2)
                 }
             }
-            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary).padding(.top, 4)
+            Spacer(minLength: 4)
+            if hilo.pregunta != nil { PuntoAmbar().padding(.top, compacta ? 0 : 6) }
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Tema.secundario.opacity(0.6))
+                .padding(.top, compacta ? 0 : 6)
         }
         .contentShape(Rectangle())
     }
 }
 
-/// Una frase: las tuyas a la derecha, las mías a la izquierda.
+/// Una frase: las tuyas a la derecha, en gris oscuro; las mías a la izquierda, en violeta.
 struct BurbujaHilo: View {
     let frase: FraseHilo
 
     var body: some View {
         let tuya = frase.quien == "tu"
         HStack {
-            if tuya { Spacer(minLength: 44) }
+            if tuya { Spacer(minLength: 52) }
             Text(frase.texto)
-                .font(.callout)
-                .foregroundStyle(tuya ? Color.primary : Color.white)
+                .font(Tema.letra(.callout))
+                .foregroundStyle(Tema.texto)
                 .textSelection(.enabled)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(tuya ? Color(uiColor: .secondarySystemBackground) : Color(red: 0.4, green: 0.29, blue: 0.78), in: RoundedRectangle(cornerRadius: 16))
-            if !tuya { Spacer(minLength: 44) }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: tuya ? 20 : 6,
+                                                   bottomTrailingRadius: tuya ? 6 : 20, topTrailingRadius: 20, style: .continuous)
+                    .fill(tuya ? Tema.burbujaTuya : Tema.burbujaMia))
+            if !tuya { Spacer(minLength: 52) }
         }
     }
 }
 
-/// La pantalla de los hilos (en la app, bajo mi ventana pequeña: así la ventana flotante sigue pudiendo salir).
-/// (29/12/2026) El hilo que pide abrir el aviso de la isla (lilacreloj://hilo/<id>).
+/// (29/12/2026) El hilo que pide abrir el aviso de la isla o un widget (lilacreloj://hilo/<id>), o una fila de «Mis
+/// chats» en Inicio. Vacío: la lista.
 final class PeticionHilo: ObservableObject {
     static let shared = PeticionHilo()
     @Published var sid: String?
 }
 
+/// (29/12/2026) La lista de mis chats, para Inicio («Mis chats») y para la pestaña Hilos: la piden las dos mientras se
+/// ven (cada pocos segundos y al deslizar hacia abajo).
+@MainActor
+final class AlmacenHilos: ObservableObject {
+    static let shared = AlmacenHilos()
+    @Published private(set) var lista: [Hilo] = []
+    @Published private(set) var cargando = true
+    @Published private(set) var sinConexion = false
+    private var enCurso = false
+
+    var sinDireccion: Bool { (UserDefaults.standard.string(forKey: Lilac.claveDireccion) ?? "").isEmpty }
+
+    /// Los chats con mi pregunta (los del punto ámbar), primero; dentro de cada grupo, como los manda el PC.
+    var ordenada: [Hilo] { lista.filter { $0.pregunta != nil } + lista.filter { $0.pregunta == nil } }
+
+    func cargar() async {
+        let d = UserDefaults.standard.string(forKey: Lilac.claveDireccion) ?? ""
+        guard !d.isEmpty else { cargando = false; sinConexion = true; return }
+        guard !enCurso else { return }
+        enCurso = true
+        defer { enCurso = false }
+        if let l = await Lilac.hilos(d) {
+            if l != lista { withAnimation(Tema.muelle) { lista = l } }
+            sinConexion = false
+        } else {
+            sinConexion = true
+        }
+        cargando = false
+    }
+}
+
+/// La pestaña Hilos: mis preguntas, el buscador y la lista; al tocar un chat, sus frases y el campo para contestarle.
 struct VistaHilosMovil: View {
+    var irAReloj: () -> Void
     @ObservedObject private var vigia = VigiaMovil.shared
     @ObservedObject private var respuestas = RespuestasMovil.shared
-    @State private var lista: [Hilo] = []
-    @State private var cargando = true
-    @State private var sinConexion = false
+    @ObservedObject private var almacen = AlmacenHilos.shared
     @State private var elegidoId: String?
     @State private var elegidoGuardado: Hilo?
     @State private var frases: [FraseHilo] = []
     @State private var texto = ""
     @State private var enviando = false
     @State private var resultado: (texto: String, ok: Bool)?
+    @State private var busqueda = ""
+    @FocusState private var campo: Bool
+
+    init(irAReloj: @escaping () -> Void = {}) { self.irAReloj = irAReloj }
 
     private var dir: String { UserDefaults.standard.string(forKey: Lilac.claveDireccion) ?? "" }
 
     private var elegido: Hilo? {
         guard let id = elegidoId else { return nil }
-        return lista.first { $0.id == id } ?? elegidoGuardado
+        return almacen.lista.first { $0.id == id } ?? elegidoGuardado
     }
 
     private var preguntas: [EstadoLilac.Pregunta] {
         (vigia.estado?.reloj?.preguntas ?? []).filter { !respuestas.luego.contains($0.id) }.sorted { $0.at > $1.at }
     }
 
-    /// (29/12/2026) Los chats con mi pregunta (los del icono naranja), primero; dentro de cada grupo, como los manda el PC.
-    private var listaOrdenada: [Hilo] {
-        lista.filter { $0.pregunta != nil } + lista.filter { $0.pregunta == nil }
+    private var filtrada: [Hilo] {
+        let q = busqueda.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return almacen.ordenada }
+        return almacen.ordenada.filter { h in
+            [h.titulo, h.proyecto ?? "", h.ultima ?? ""].joined(separator: " ").localizedStandardContains(q)
+        }
     }
 
     var body: some View {
-        Group {
-            if let h = elegido { detalle(h) } else { listaVista }
+        ZStack {
+            Tema.fondo.ignoresSafeArea()
+            if let h = elegido {
+                detalle(h)
+                    .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .trailing)))
+            } else {
+                listaVista
+                    .transition(.asymmetric(insertion: .move(edge: .leading).combined(with: .opacity), removal: .opacity))
+            }
         }
+        .animation(Tema.muelle, value: elegidoId)
         .onReceive(PeticionHilo.shared.$sid) { s in
             guard let s else { return }
             PeticionHilo.shared.sid = nil
@@ -270,21 +430,14 @@ struct VistaHilosMovil: View {
     }
 
     private func cargar() async {
-        let d = dir
-        guard !d.isEmpty else { cargando = false; sinConexion = true; return }
-        if let l = await Lilac.hilos(d) {
-            lista = l
-            sinConexion = false
-            // (Pruebas del simulador: abrir uno sin tocar.)
-            if let p = UserDefaults.standard.string(forKey: "pruebaHilo"), elegidoId == nil, let h = l.first(where: { $0.id == p }) {
-                UserDefaults.standard.removeObject(forKey: "pruebaHilo")
-                abrir(h)
-            }
-        } else {
-            sinConexion = true
+        await almacen.cargar()
+        // (Pruebas del simulador: abrir uno sin tocar.)
+        if let p = UserDefaults.standard.string(forKey: "pruebaHilo"), elegidoId == nil, let h = almacen.lista.first(where: { $0.id == p }) {
+            UserDefaults.standard.removeObject(forKey: "pruebaHilo")
+            abrir(h)
         }
-        cargando = false
-        if let id = elegidoId, let f = await Lilac.hilo(d, id), id == elegidoId { frases = f }
+        let d = dir
+        if let id = elegidoId, !d.isEmpty, let f = await Lilac.hilo(d, id), id == elegidoId, f != frases { frases = f }
     }
 
     private func abrir(_ h: Hilo) {
@@ -296,88 +449,210 @@ struct VistaHilosMovil: View {
         // (29/12/2026, Marcos: «el hilo pendiente no se actualiza una vez visto».) Abierto: mi pregunta, vista.
         if h.pregunta != nil {
             let d = dir
-            Task { if await Lilac.visto(d, chat: h.id) { await cargar() } }
+            Task { if await Lilac.visto(d, chat: h.id) { await almacen.cargar(); await vigia.pedirYa() } }
         }
     }
 
-    /// Abrir un hilo por su id (desde el aviso de la isla): el de la lista o, si aún no está, uno provisional.
+    /// Abrir un hilo por su id (desde el aviso de la isla, un widget o Inicio): el de la lista o, si aún no está, uno
+    /// provisional.
     private func abrirPorId(_ id: String) {
-        if let h = lista.first(where: { $0.id == id }) { abrir(h); return }
+        if let h = almacen.lista.first(where: { $0.id == id }) { abrir(h); return }
         abrir(Hilo(id: id, titulo: "Chat", proyecto: nil, mode: nil, abierto: nil, pregunta: "", tipo: nil, ultima: nil, t: nil))
+    }
+
+    private func cerrarHilo() {
+        campo = false
+        elegidoId = nil
+        frases = []
     }
 
     // MARK: La lista
 
+    private var subtitulo: String {
+        let n = almacen.lista.count
+        let p = preguntas.count
+        var t = n == 0 ? "" : "\(n) \(n == 1 ? "chat" : "chats")"
+        if p > 0 { t += (t.isEmpty ? "" : " · ") + "\(p) \(p == 1 ? "pregunta" : "preguntas")" }
+        return t
+    }
+
     private var listaVista: some View {
-        List {
-            if !preguntas.isEmpty {
-                Section("Te pregunto") {
-                    ForEach(preguntas) { p in TarjetaPreguntaMovil(pregunta: p) }
+        ScrollView {
+            VStack(spacing: 16) {
+                CabeceraPestana(titulo: "Hilos", subtitulo: subtitulo) { MiniYo() }
+                    .padding(.top, 8)
+                buscador
+                if !preguntas.isEmpty, busqueda.isEmpty {
+                    VStack(spacing: 10) {
+                        TituloApartado(texto: "Te pregunto", icono: "questionmark.bubble.fill", color: Tema.ambarTitulo.opacity(0.8))
+                        ForEach(preguntas) { p in
+                            TarjetaPreguntaMovil(pregunta: p)
+                                .transition(.asymmetric(insertion: .scale(scale: 0.96).combined(with: .opacity), removal: .opacity))
+                        }
+                    }
+                }
+                VStack(spacing: 10) {
+                    TituloApartado(texto: "Mis chats", icono: "bubble.left.and.bubble.right.fill")
+                    tarjetaChats
+                }
+                if let r = vigia.estado?.reloj?.resumen {
+                    Text(TextosHilos.dia(r))
+                        .font(Tema.letra(.footnote))
+                        .foregroundStyle(Tema.secundario)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 4)
                 }
             }
-            Section {
-                if lista.isEmpty {
-                    Text(cargando ? "Mirando los chats…" : sinConexion ? "Sin conexión con el PC." : "No hay chats de estos días.")
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(listaOrdenada) { h in
-                    Button { abrir(h) } label: { FilaHilo(hilo: h) }
-                        .buttonStyle(.plain)
-                }
-            } header: {
-                Text("Mis chats")
-            } footer: {
-                if let r = vigia.estado?.reloj?.resumen { Text(TextosHilos.dia(r)) }
-            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 24)
+            .animation(Tema.muelle, value: preguntas.map(\.id))
         }
-        .listStyle(.insetGrouped)
+        .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.immediately)
         // Deslizar hacia abajo: mis preguntas (el estado) y los chats, ya.
         .refreshable {
             await vigia.pedirYa()
-            await cargar()
+            await almacen.cargar()
         }
+    }
+
+    private var buscador: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Tema.secundario)
+            TextField("", text: $busqueda, prompt: Text("Buscar en mis chats").foregroundStyle(Tema.secundario))
+                .font(Tema.letra(.body))
+                .foregroundStyle(Tema.texto)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+            if !busqueda.isEmpty {
+                Button { busqueda = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Tema.secundario)
+                }
+                .buttonStyle(.plain)
+                .transition(.opacity)
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 46)
+        .tarjeta(Tema.tarjeta, radio: 16)
+        .animation(Tema.muelle, value: busqueda.isEmpty)
+    }
+
+    @ViewBuilder
+    private var tarjetaChats: some View {
+        VStack(spacing: 0) {
+            if almacen.lista.isEmpty {
+                if almacen.cargando {
+                    VStack(spacing: 12) {
+                        ProgressView().tint(Tema.lilaClaro)
+                        Text("Mirando los chats…").font(Tema.letra(.subheadline)).foregroundStyle(Tema.secundario)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 34)
+                } else if almacen.sinConexion {
+                    EstadoVacio(icono: "wifi.slash", titulo: "Sin conexión con el PC",
+                                texto: almacen.sinDireccion ? "Aún no sé dónde está Lilac: pon su dirección en Reloj." : "Cuando el PC responda, aquí salen mis chats.",
+                                boton: "Ir a Reloj", accion: irAReloj)
+                } else {
+                    EstadoVacio(icono: "bubble.left.and.bubble.right", titulo: "No hay chats de estos días",
+                                texto: "Cuando trabaje en algo, lo verás aquí.")
+                }
+            } else if filtrada.isEmpty {
+                EstadoVacio(icono: "magnifyingglass", titulo: "Nada con «\(busqueda)»", texto: "Prueba con otra palabra.")
+            } else {
+                ForEach(Array(filtrada.enumerated()), id: \.element.id) { i, h in
+                    if i > 0 { Rectangle().fill(Tema.borde).frame(height: 1).padding(.leading, 66) }
+                    Button { abrir(h) } label: {
+                        FilaHilo(hilo: h)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 13)
+                    }
+                    .buttonStyle(EstiloFila())
+                }
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .tarjeta()
     }
 
     // MARK: Un hilo
 
     private func detalle(_ h: Hilo) -> some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Button { elegidoId = nil; frases = [] } label: { Label("Hilos", systemImage: "chevron.left") }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(h.titulo).font(.headline).lineLimit(1)
-                    Text([h.proyecto, TextosHilos.modo(h.mode)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            HStack(spacing: 12) {
+                Button { cerrarHilo() } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(Tema.lilaClaro)
+                        .frame(width: 40, height: 40)
+                        .background(Circle().fill(Tema.tarjeta2))
+                }
+                .buttonStyle(EstiloPulsar())
+                .accessibilityLabel("Volver a los hilos")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(h.titulo)
+                        .font(Tema.letra(.headline, .bold))
+                        .foregroundStyle(Tema.texto)
+                        .lineLimit(1)
+                    HStack(spacing: 5) {
+                        Image(systemName: TextosHilos.icono(h.mode))
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(TextosHilos.color(h.mode))
+                            .symbolEffect(.pulse, isActive: TextosHilos.vivo(h.mode))
+                        Text([h.proyecto, TextosHilos.modo(h.mode), TextosHilos.cuando(h.t)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                            .font(Tema.letra(.caption))
+                            .foregroundStyle(Tema.secundario)
+                            .lineLimit(1)
+                    }
                 }
                 Spacer(minLength: 0)
-                Image(systemName: TextosHilos.icono(h.mode)).foregroundStyle(TextosHilos.color(h.mode))
+                MiniYo(ancho: 36)
             }
-            .padding(.horizontal)
-            .padding(.vertical, 8)
-            Divider()
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(Tema.fondo)
+            .overlay(alignment: .bottom) { Rectangle().fill(Tema.borde).frame(height: 1) }
             ScrollViewReader { sv in
                 ScrollView {
                     LazyVStack(spacing: 8) {
-                        if frases.isEmpty { Text("Leyendo el chat…").font(.footnote).foregroundStyle(.secondary).padding(.top, 20) }
+                        if frases.isEmpty {
+                            VStack(spacing: 12) {
+                                ProgressView().tint(Tema.lilaClaro)
+                                Text("Leyendo el chat…").font(Tema.letra(.footnote)).foregroundStyle(Tema.secundario)
+                            }
+                            .padding(.top, 40)
+                        }
                         ForEach(Array(frases.enumerated()), id: \.offset) { _, f in BurbujaHilo(frase: f) }
+                        if let u = frases.last, let c = TextosHilos.cuando(u.t) {
+                            Text(c)
+                                .font(Tema.letra(.caption2))
+                                .foregroundStyle(Tema.secundario.opacity(0.8))
+                                .frame(maxWidth: .infinity, alignment: u.quien == "tu" ? .trailing : .leading)
+                                .padding(.horizontal, 6)
+                        }
                         // Mi pregunta en este chat, si la hay.
                         if let p = (vigia.estado?.reloj?.preguntas ?? []).first(where: { $0.sid == h.id }) {
                             TarjetaPreguntaMovil(pregunta: p)
-                                .padding(12)
-                                .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+                                .padding(.top, 8)
                         }
                         Color.clear.frame(height: 1).id("fin")
                     }
-                    .padding(.horizontal)
-                    .padding(.vertical, 10)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
                 }
+                .scrollIndicators(.hidden)
                 .scrollDismissesKeyboard(.interactively)
                 // (29/12/2026) Deslizar hacia abajo: lo último de este chat y mi pregunta, ya.
                 .refreshable {
                     await vigia.pedirYa()
                     if let f = await Lilac.hilo(dir, h.id), elegidoId == h.id { frases = f }
                 }
-                .onChange(of: frases) { _, _ in withAnimation { sv.scrollTo("fin", anchor: .bottom) } }
+                .onChange(of: frases) { _, _ in withAnimation(Tema.muelle) { sv.scrollTo("fin", anchor: .bottom) } }
+                .onChange(of: campo) { _, f in
+                    if f { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { withAnimation { sv.scrollTo("fin", anchor: .bottom) } } }
+                }
             }
             barra(h)
         }
@@ -385,24 +660,42 @@ struct VistaHilosMovil: View {
 
     /// Contestar a este chat (el teclado tiene su dictado).
     private func barra(_ h: Hilo) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let vacio = texto.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return VStack(alignment: .leading, spacing: 6) {
             if let r = resultado {
-                Text(r.texto).font(.caption).foregroundStyle(r.ok ? Color.green : Color.orange)
+                Label(r.texto, systemImage: r.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .font(Tema.letra(.caption, .semibold))
+                    .foregroundStyle(r.ok ? Tema.verdeClaro : Tema.ambarTitulo)
+                    .padding(.leading, 6)
+                    .transition(.opacity)
             }
-            HStack(spacing: 8) {
-                TextField("Contesta a este chat…", text: $texto, axis: .vertical)
-                    .lineLimit(1...4)
-                    .textFieldStyle(.roundedBorder)
+            HStack(alignment: .bottom, spacing: 10) {
+                TextField("", text: $texto, prompt: Text("Contesta a este chat…").foregroundStyle(Tema.secundario), axis: .vertical)
+                    .lineLimit(1...5)
+                    .focused($campo)
+                    .font(Tema.letra(.body))
+                    .foregroundStyle(Tema.texto)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 11)
+                    .tarjeta(Tema.tarjeta2, radio: 22)
                 Button { enviar(h) } label: {
-                    Image(systemName: enviando ? "hourglass" : "arrow.up.circle.fill").font(.title)
+                    Image(systemName: enviando ? "hourglass" : "arrow.up")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(vacio ? Tema.secundario : Color.white)
+                        .contentTransition(.symbolEffect(.replace))
+                        .frame(width: 44, height: 44)
+                        .background(Circle().fill(vacio ? Tema.tarjeta2 : Tema.lila))
                 }
-                .tint(ColoresIsla.lila)
-                .disabled(enviando || texto.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .buttonStyle(EstiloPulsar())
+                .disabled(enviando || vacio)
+                .accessibilityLabel("Enviar")
             }
         }
-        .padding(.horizontal)
-        .padding(.vertical, 8)
-        .background(.bar)
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 10)
+        .background(Tema.fondo)
+        .animation(Tema.muelle, value: resultado?.texto)
     }
 
     private func enviar(_ h: Hilo) {

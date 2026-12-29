@@ -1,19 +1,35 @@
-// Arriba en la app del iPhone (28/12/2026): yo en 3D en pequeño (la misma capa que sale a la ventana flotante: tiene
-// que verse en la app para que iOS la deje flotar), el botón «Flotante», si salgo sola al salir de la app y si quieres
-// la isla dinámica. Y, para las pruebas del simulador, una vista previa de la Live Activity (como se ve en la pantalla
-// bloqueada y en la isla desplegada).
+// Yo en la app del iPhone (28/12/2026): la misma capa que sale a la ventana flotante (tiene que verse en la app para
+// que iOS la deje flotar). (29/12/2026, diseño nuevo) Arriba en Inicio, en grande (TarjetaYo), con la píldora de lo que
+// hago; en pequeño en la cabecera de Hilos y de Reloj (MiniYo, en Estilo.swift), para que la ventana pueda salir sola
+// al salir de la app desde cualquier pestaña. Y, para las pruebas del simulador, una vista previa de la Live Activity
+// (como se ve en la pantalla bloqueada y en la isla desplegada).
 import AVFoundation
 import SwiftUI
 import UIKit
 
-/// La capa de la ventana flotante, dentro de la app.
+/// La capa de la ventana flotante, dentro de la app. (29/12/2026) Hay una sola capa y puede haber varias de estas
+/// vistas (una por pestaña): se la queda la que está en pantalla, al entrar en la ventana o al redibujarse; las de las
+/// pestañas escondidas (fuera de la ventana) no la tocan.
 struct CapaFlotante: UIViewRepresentable {
     final class Vista: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { reclamar() }
+        }
+
+        func reclamar() {
+            let capa = Flotante.shared.capa
+            if capa.superlayer !== layer { layer.addSublayer(capa) }
+            setNeedsLayout()
+        }
+
         override func layoutSubviews() {
             super.layoutSubviews()
+            let capa = Flotante.shared.capa
+            guard capa.superlayer === layer else { return }
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            Flotante.shared.capa.frame = bounds
+            capa.frame = bounds
             CATransaction.commit()
         }
     }
@@ -21,64 +37,144 @@ struct CapaFlotante: UIViewRepresentable {
     func makeUIView(context: Context) -> Vista {
         let v = Vista()
         v.backgroundColor = .black
-        v.layer.addSublayer(Flotante.shared.capa)
+        v.clipsToBounds = true
         return v
     }
 
     func updateUIView(_ uiView: Vista, context: Context) {
-        if Flotante.shared.capa.superlayer !== uiView.layer { uiView.layer.addSublayer(Flotante.shared.capa) }
-        uiView.setNeedsLayout()
+        if uiView.window != nil { uiView.reclamar() }
     }
 }
 
-struct TarjetaFlotante: View {
+/// Yo, en grande, arriba en Inicio: la capa en vivo sobre mi escenario oscuro, la píldora de lo que hago y, si estoy
+/// hablando, mis subtítulos. Con la ventana flotante abierta, lo dice (la capa está allí).
+struct TarjetaYo: View {
     @ObservedObject private var flotante = Flotante.shared
     @ObservedObject private var vigia = VigiaMovil.shared
-    @ObservedObject private var actividad = ActividadMovil.shared
-    @AppStorage(Flotante.claveAuto) private var auto = true
-    @AppStorage(ActividadMovil.clave) private var isla = true
+
+    private var forma: RoundedRectangle { RoundedRectangle(cornerRadius: 28, style: .continuous) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            fila
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach([flotante.modo, flotante.grabado, vigia.paquete, flotante.aviso, actividad.aviso].filter { !$0.isEmpty }, id: \.self) { t in
-                    Text(t).font(.caption2).foregroundStyle(.secondary)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal)
+        ZStack {
+            Color.black
+            CapaFlotante()
+            // (Un resplandor lila en los lados y abajo, sobre el negro del escenario; a mí, en el centro, casi no me toca.)
+            RadialGradient(colors: [Tema.lila.opacity(0.30), .clear], center: UnitPoint(x: 0, y: 1), startRadius: 0, endRadius: 230)
+                .allowsHitTesting(false)
+            RadialGradient(colors: [Tema.lila.opacity(0.22), .clear], center: UnitPoint(x: 1, y: 0.95), startRadius: 0, endRadius: 200)
+                .allowsHitTesting(false)
+            LinearGradient(colors: [.clear, Tema.fondo.opacity(0.7)], startPoint: UnitPoint(x: 0.5, y: 0.72), endPoint: .bottom)
+                .allowsHitTesting(false)
+            if flotante.activa { enLaVentana.transition(.opacity) }
+        }
+        .overlay(alignment: .topLeading) {
+            PildoraEstado()
+                .padding(14)
+        }
+        .overlay(alignment: .bottom) { subtitulos }
+        .clipShape(forma)
+        .overlay(forma.strokeBorder(LinearGradient(colors: [Tema.lila.opacity(0.6), Tema.lila.opacity(0.1)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
+        .shadow(color: Tema.lila.opacity(0.2), radius: 24, y: 10)
+        .animation(Tema.muelle, value: flotante.activa)
+    }
+
+    private var enLaVentana: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "pip.fill")
+                .font(.system(size: 34, weight: .semibold))
+                .foregroundStyle(Tema.lilaClaro)
+                .symbolEffect(.pulse)
+            Text("Estoy en la ventana flotante")
+                .font(Tema.letra(.headline, .semibold))
+                .foregroundStyle(Tema.texto)
+            Text("Toca «Quitar» para volver aquí.")
+                .font(Tema.letra(.footnote))
+                .foregroundStyle(Tema.secundario)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Tema.fondo.opacity(0.86))
+    }
+
+    /// Lo que estoy diciendo, mientras lo digo.
+    @ViewBuilder
+    private var subtitulos: some View {
+        if let d = vigia.estado?.reloj?.dice, (d.hace ?? 99) < 14, !d.texto.isEmpty, !flotante.activa {
+            Text(d.texto)
+                .font(Tema.letra(.callout, .medium))
+                .foregroundStyle(Tema.texto)
+                .multilineTextAlignment(.center)
+                .lineLimit(3)
+                .shadow(color: .black.opacity(0.8), radius: 6)
+                .padding(.horizontal, 22)
+                .padding(.bottom, 16)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                .id(d.texto)
+        }
+    }
+}
+
+/// La píldora de lo que hago: «Trabajando · <chat> · 3:35», «Te pregunto · <chat>», «En reposo» o «Sin conexión con
+/// el PC». Si te pregunto algo mientras trabajo, un punto ámbar al final.
+struct PildoraEstado: View {
+    @ObservedObject private var vigia = VigiaMovil.shared
+    @ObservedObject private var respuestas = RespuestasMovil.shared
+
+    struct Datos: Equatable {
+        var texto: String
+        var icono: String
+        var color: Color
+        var vivo = false
+        var cronometro = false
+        var puntoAmbar = false
+    }
+
+    static func datos(_ e: EstadoLilac?, preguntas: [EstadoLilac.Pregunta]) -> Datos {
+        guard let e, let s = e.estado else { return Datos(texto: "Sin conexión con el PC", icono: "wifi.slash", color: Tema.secundario) }
+        let titulo = (s.titulo ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let conChat = { (t: String) in titulo.isEmpty ? t : t + " · " + titulo }
+        if Lilac.activa(e) {
+            return Datos(texto: conChat(TextosHilos.modo(s.mode)), icono: TextosHilos.icono(s.mode), color: Tema.lilaClaro,
+                         vivo: true, cronometro: true, puntoAmbar: !preguntas.isEmpty)
+        }
+        if let p = preguntas.first {
+            return Datos(texto: "Te pregunto · " + p.chat, icono: "questionmark.bubble.fill", color: Tema.ambar, vivo: true)
+        }
+        switch s.mode ?? "" {
+        case "done": return Datos(texto: conChat("Terminado"), icono: "checkmark.circle.fill", color: Tema.verdeClaro)
+        case "error": return Datos(texto: conChat("Algo ha fallado"), icono: "exclamationmark.triangle.fill", color: Tema.rojo)
+        default: return Datos(texto: "En reposo", icono: "moon.zzz.fill", color: Tema.secundario)
         }
     }
 
-    private var fila: some View {
-        HStack(alignment: .top, spacing: 14) {
-            CapaFlotante()
-                .frame(width: 120, height: 160)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(ColoresIsla.lila.opacity(0.5), lineWidth: 1))
-            VStack(alignment: .leading, spacing: 8) {
-                Text(Lilac.frase(vigia.estado))
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(2)
-                Button {
-                    flotante.alternar()
-                } label: {
-                    Label(flotante.activa ? "Quitar flotante" : "Flotante", systemImage: flotante.activa ? "pip.exit" : "pip.enter")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(ColoresIsla.lila)
-                Toggle("Flotar al salir", isOn: $auto)
-                    .font(.footnote)
-                    .onChange(of: auto) { _, v in flotante.ponerAuto(v) }
-                Toggle("En la isla", isOn: $isla)
-                    .font(.footnote)
-                    .onChange(of: isla) { _, v in if !v { Task { await actividad.terminar() } } }
+    var body: some View {
+        let ps = (vigia.estado?.reloj?.preguntas ?? []).filter { !respuestas.luego.contains($0.id) && respuestas.hechas[$0.id] == nil }.sorted { $0.at > $1.at }
+        let d = PildoraEstado.datos(vigia.estado, preguntas: ps)
+        HStack(spacing: 7) {
+            Image(systemName: d.icono)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(d.color)
+                .symbolEffect(.pulse, isActive: d.vivo)
+                .contentTransition(.symbolEffect(.replace))
+            Text(d.texto)
+                .font(Tema.letra(.subheadline, .semibold))
+                .foregroundStyle(Tema.texto)
+                .lineLimit(1)
+            if d.cronometro {
+                Text("·")
+                    .font(Tema.letra(.subheadline, .semibold))
+                    .foregroundStyle(Tema.secundario)
+                Text(vigia.modoDesde, style: .timer)
+                    .font(Tema.letra(.subheadline, .semibold).monospacedDigit())
+                    .foregroundStyle(Tema.lilaClaro)
+                    .fixedSize()
+                    .layoutPriority(1)
             }
+            if d.puntoAmbar { PuntoAmbar(tamano: 8).layoutPriority(1) }
         }
-        .padding(.horizontal)
-        .padding(.top, 8)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .cristal(Capsule())
+        .animation(Tema.muelle, value: d)
     }
 }
 

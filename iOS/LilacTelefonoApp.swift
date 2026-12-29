@@ -291,54 +291,88 @@ final class EnlaceTelefono: NSObject, ObservableObject, WCSessionDelegate {
     }
 }
 
+/// (29/12/2026) Las tres pestañas de la app.
+enum Pestana: String {
+    case inicio, hilos, reloj
+}
+
+/// (29/12/2026, diseño nuevo, Marcos: «la propia app hay que modernizarla; el interface es feísimo y básico») La app,
+/// siempre oscura, con tres pestañas abajo: Inicio (yo en grande, la ventana flotante, «Háblame», mis avatares, mi
+/// pregunta y mis chats), Hilos (todos los chats, con buscador, y uno abierto) y Reloj (la dirección de Lilac, el reloj y
+/// este iPhone). La capa de la ventana flotante sigue siempre en pantalla (en grande en Inicio, en pequeño en las otras
+/// dos), para que la ventana pueda salir sola al salir de la app desde cualquiera.
 struct VistaTelefono: View {
     @EnvironmentObject var enlace: EnlaceTelefono
     @Environment(\.scenePhase) private var fase
     @ObservedObject private var vigia = VigiaMovil.shared
+    @ObservedObject private var respuestas = RespuestasMovil.shared
+    @ObservedObject private var avisos = AvisosApp.shared
     // (Pruebas del simulador: la vista previa de la Live Activity.)
     @State private var previa = UserDefaults.standard.bool(forKey: "pruebaVistas")
     @State private var previaWidgets = UserDefaults.standard.bool(forKey: "pruebaWidgets")
-    // (29/12/2026) Los hilos o lo de siempre (la dirección y el reloj); sin dirección, lo de siempre.
-    @State private var pestana = (UserDefaults.standard.string(forKey: Lilac.claveDireccion) ?? "").isEmpty ? "reloj" : "hilos"
+    @State private var pestana = VistaTelefono.pestanaInicial()
+
+    /// (La barra de abajo, oscura: una sola vez.)
+    private static let barra: Void = Tema.prepararBarra()
+    init() { _ = VistaTelefono.barra }
+
+    /// Sin dirección, Reloj (para ponerla); si no, Inicio. (Pruebas del simulador: la que se pida, o Hilos si se pide
+    /// abrir un hilo.)
+    static func pestanaInicial() -> Pestana {
+        let d = UserDefaults.standard
+        if let p = d.string(forKey: "pruebaPestana").flatMap(Pestana.init(rawValue:)) { return p }
+        if d.string(forKey: "pruebaHilo") != nil { return .hilos }
+        return (d.string(forKey: Lilac.claveDireccion) ?? "").isEmpty ? .reloj : .inicio
+    }
+
+    private var pendientes: Int {
+        (vigia.estado?.reloj?.preguntas ?? []).filter { !respuestas.luego.contains($0.id) && respuestas.hechas[$0.id] == nil }.count
+    }
 
     var body: some View {
-        NavigationStack {
-            // (28/12/2026) Arriba, yo en pequeño y la ventana flotante (Flotante.swift); debajo, mis hilos o lo de
-            // siempre. (Todo en la misma pantalla: la capa de la ventana tiene que seguir a la vista para poder flotar.)
-            VStack(spacing: 0) {
-                TarjetaFlotante()
-                Picker("Qué ver", selection: $pestana) {
-                    let n = (vigia.estado?.reloj?.preguntas ?? []).count
-                    Text(n > 0 ? "Hilos · \(n)" : "Hilos").tag("hilos")
-                    Text("Dirección y reloj").tag("reloj")
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal)
-                .padding(.vertical, 6)
-                if pestana == "hilos" { VistaHilosMovil() } else { formulario }
-            }
-            // (29/12/2026, Marcos: «no dirige el aviso al hilo».) Al tocar la isla o la pantalla bloqueada con mi pregunta,
-            // se abre su hilo (lilacreloj://hilo/<id>) y queda visto. También desde mis widgets: lilacreloj://hilos, la
-            // lista; y lilacreloj://flotante (lo que hace el botón «Lilac» del centro de control), la ventana flotante.
-            .onOpenURL { url in
-                guard url.scheme == "lilacreloj" else { return }
-                switch url.host ?? "" {
-                case "flotante":
-                    PeticionFlotante.shared.pedir()
-                case "hilo":
-                    pestana = "hilos"
-                    let s = url.lastPathComponent
-                    if !s.isEmpty, s != "/" { PeticionHilo.shared.sid = s }
-                default:
-                    pestana = "hilos"
-                    PeticionHilo.shared.sid = ""
-                }
-            }
-            .navigationTitle("Lilac")
-            .navigationBarTitleDisplayMode(.inline)
-            // (Pruebas del simulador: mis widgets dibujados aquí, para la captura.)
-            .fullScreenCover(isPresented: $previaWidgets) { VistaPreviaWidgets() }
+        TabView(selection: $pestana) {
+            VistaInicio(pestana: $pestana)
+                .tabItem { Label("Inicio", systemImage: "sparkles") }
+                .tag(Pestana.inicio)
+            VistaHilosMovil(irAReloj: { pestana = .reloj })
+                .tabItem { Label("Hilos", systemImage: "bubble.left.and.bubble.right.fill") }
+                .badge(pendientes)
+                .tag(Pestana.hilos)
+            VistaRelojMovil()
+                .tabItem { Label("Reloj", systemImage: "applewatch") }
+                .tag(Pestana.reloj)
         }
+        .tint(Tema.lila)
+        .preferredColorScheme(.dark)
+        .overlay(alignment: .top) {
+            if let a = avisos.actual {
+                VistaAviso(aviso: a)
+                    .padding(.top, 6)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .id(a.id)
+            }
+        }
+        // (29/12/2026, Marcos: «no dirige el aviso al hilo».) Al tocar la isla o la pantalla bloqueada con mi pregunta,
+        // se abre su hilo (lilacreloj://hilo/<id>), en Hilos, y queda visto. También desde mis widgets: lilacreloj://hilos,
+        // la lista; y lilacreloj://flotante (lo que hace el botón «Lilac» del centro de control): Inicio y la ventana
+        // flotante.
+        .onOpenURL { url in
+            guard url.scheme == "lilacreloj" else { return }
+            switch url.host ?? "" {
+            case "flotante":
+                pestana = .inicio
+                PeticionFlotante.shared.pedir()
+            case "hilo":
+                pestana = .hilos
+                let s = url.lastPathComponent
+                if !s.isEmpty, s != "/" { PeticionHilo.shared.sid = s }
+            default:
+                pestana = .hilos
+                PeticionHilo.shared.sid = ""
+            }
+        }
+        // (Pruebas del simulador: mis widgets dibujados aquí, para la captura.)
+        .fullScreenCover(isPresented: $previaWidgets) { VistaPreviaWidgets() }
         .onAppear {
             Flotante.shared.preparar()
             VigiaMovil.shared.arrancar()
@@ -359,29 +393,6 @@ struct VistaTelefono: View {
             while !Task.isCancelled, fase == .active {
                 await enlace.sincronizar()
                 try? await Task.sleep(nanoseconds: 30_000_000_000)
-            }
-        }
-    }
-
-    private var formulario: some View {
-        Form {
-            Section {
-                TextField("https://…", text: $enlace.direccion)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-            } header: {
-                Text("Dirección de Lilac")
-            } footer: {
-                Text("La misma con la que abres Lilac en el móvil (la de Tailscale, con su puerto).")
-            }
-            Button("Probar") { Task { await enlace.probar() } }
-            Button("Enviar al reloj") { enlace.enviar() }
-            if !enlace.aviso.isEmpty { Text(enlace.aviso).font(.footnote) }
-            Section("Tu avatar en el reloj") {
-                if !enlace.paquete.isEmpty { Text(enlace.paquete).font(.footnote) }
-                if enlace.enviando > 0 { Text("Pasando al reloj: \(enlace.enviando) archivos por enviar").font(.footnote) }
-                Button("Pasarlo ahora") { Task { await enlace.sincronizar(forzar: true) } }
             }
         }
     }

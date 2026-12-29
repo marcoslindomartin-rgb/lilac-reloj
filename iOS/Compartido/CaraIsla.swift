@@ -5,7 +5,7 @@
 import UIKit
 
 enum CaraIsla {
-    static let grupo = "group.com.lilac.reloj"
+    static let grupo = GrupoApps.id
     static let claveCara = "islaCara"
     static let claveMini = "islaCaraMini"
 

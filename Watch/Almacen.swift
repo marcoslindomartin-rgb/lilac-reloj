@@ -6,7 +6,7 @@ import WidgetKit
 
 final class Almacen {
     static let shared = Almacen()
-    static let grupo = "group.com.lilac.reloj"
+    static let grupo = GrupoApps.id
     let raiz: URL
     private let fm = FileManager.default
 

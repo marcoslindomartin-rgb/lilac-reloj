@@ -6,7 +6,7 @@ import WidgetKit
 import SwiftUI
 import UIKit
 
-private let grupo = "group.com.lilac.reloj"
+private let grupo = GrupoApps.id
 
 private func caras() -> [UIImage] {
     guard let c = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: grupo) else { return [] }

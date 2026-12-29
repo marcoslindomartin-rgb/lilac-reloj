@@ -9,7 +9,7 @@ import WatchKit
 import WidgetKit
 
 enum Esfera {
-    static let grupo = "group.com.lilac.reloj"
+    static let grupo = GrupoApps.id
     private static var cuandoFrase = Date.distantPast
 
     /// Lo de ahora, del estado del PC.

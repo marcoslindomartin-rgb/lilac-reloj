@@ -43,17 +43,34 @@ jobs:
           codesign --force --sign - --entitlements Watch/LilacRelojWatch.entitlements "$W"
           mkdir -p "$IOS/Watch"
           cp -R "$W" "$IOS/Watch/"
+          echo "--- iPhone: la extensión de la isla (PlugIns) y sus claves del Info.plist"
+          ls "$IOS/PlugIns" || true
+          plutil -p "$IOS/Info.plist" | grep -E -A2 "UIBackgroundModes|NSSupportsLiveActivities" || true
+          for x in "$IOS"/PlugIns/*.appex; do [ -d "$x" ] && codesign --force --sign - "$x"; done
           codesign --force --sign - "$IOS"
           codesign -d --entitlements - "$IOS/Watch/LilacRelojWatch.app" || true
           rm -rf out && mkdir -p out/Payload
           cp -R "$IOS" out/Payload/
           (cd out && zip -qry ../LilacReloj.ipa Payload)
           ls -la LilacReloj.ipa
+          # (Por si WatchBridge no firma las extensiones del iPhone: el mismo .ipa sin la de la isla. La ventana
+          # flotante va igual; la Live Activity, no.)
+          rm -rf out2 && mkdir -p out2/Payload
+          cp -R "$IOS" out2/Payload/
+          rm -rf out2/Payload/LilacReloj.app/PlugIns
+          codesign --force --sign - out2/Payload/LilacReloj.app
+          (cd out2 && zip -qry ../LilacReloj-sin-isla.ipa Payload)
+          ls -la LilacReloj-sin-isla.ipa
       - uses: actions/upload-artifact@v5
         with:
           name: LilacReloj-ipa
           path: LilacReloj.ipa
           if-no-files-found: error
+      - uses: actions/upload-artifact@v5
+        with:
+          name: LilacReloj-sin-isla-ipa
+          path: LilacReloj-sin-isla.ipa
+          if-no-files-found: warn
       # ---- La prueba en el simulador (si falla, el .ipa ya está guardado).
       - name: Compilar para el simulador
         continue-on-error: true
@@ -136,4 +153,103 @@ jobs:
         with:
           name: capturas-simulador
           path: capturas
+          if-no-files-found: ignore
+      # ---- (28/12/2026) La app del iPhone en un simulador con isla dinámica: la ventana flotante y la Live Activity,
+      # con un «PC» de prueba (un servidor local con un estado fijo: trabajando, con una pregunta y saludando; y el
+      # paquete dibujado de herramientas/paquete-demo.py). Si falla, el .ipa ya está guardado.
+      - name: Compilar el iPhone para el simulador
+        continue-on-error: true
+        run: xcodebuild -project LilacReloj.xcodeproj -target LilacReloj -configuration Debug -sdk iphonesimulator ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
+      - name: Un iPhone del simulador (con isla dinámica)
+        id: iphone
+        continue-on-error: true
+        run: |
+          set -e
+          rt() { xcrun simctl list runtimes | grep -E "^iOS " | grep -v -i unavailable | tail -1 | sed -E 's/.* - ([^ ]+)$/\1/'; }
+          RT=$(rt)
+          if [ -z "$RT" ]; then xcodebuild -downloadPlatform iOS; RT=$(rt); fi
+          xcrun simctl list devicetypes | grep -i iphone || true
+          # (Uno con isla dinámica: el más nuevo de estos que haya; la lista no va en orden.)
+          DT=""
+          for m in "iPhone 17 Pro" "iPhone 16 Pro" "iPhone 15 Pro" "iPhone 14 Pro"; do
+            DT=$(xcrun simctl list devicetypes | grep -F "$m (" | head -1 | sed -E 's/.*\((com[^)]+)\).*/\1/')
+            [ -n "$DT" ] && break
+          done
+          echo "runtime $RT, tipo $DT"
+          U=$(xcrun simctl create "iPhone Lilac" "$DT" "$RT")
+          echo "udid=$U" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$U"
+          xcrun simctl bootstatus "$U" -b
+      - name: El iPhone con un PC de prueba, y capturas
+        continue-on-error: true
+        run: |
+          set -e
+          U=${{ steps.iphone.outputs.udid }}
+          [ -n "$U" ]
+          APP=build/Debug-iphonesimulator/LilacReloj.app
+          ID=com.lilac.reloj
+          ls "$APP" "$APP/PlugIns" || true
+          pip3 install --break-system-packages pillow >/dev/null 2>&1 || pip3 install pillow || true
+          # El «PC»: el paquete dibujado y un estado fijo (python -m http.server no mira la consulta ?reloj=1).
+          python3 herramientas/paquete-demo.py servidor/m/reloj/demo
+          printf '%s' '{"estado":{"mode":"tool","tool":"Bash","titulo":"Repaso del plan"},"avatar":"demo","reloj":{"mov":{"id":"standing-greeting","s":1.0,"bucle":false},"paquete":{"avatar":"demo","listo":true,"clave":"demo"},"cara":{"nombre":"sonrisa","id":1},"pensando":false,"resumen":{"tareas":3,"minutos":95,"haciendo":["Repaso del plan"],"sinContestar":1},"preguntas":[{"sid":"prueba-1","chat":"Repaso del plan","tipo":"permiso","texto":"¿Sigo con el siguiente paso del plan?","at":1767000000,"responder":true}]},"voces":[]}' > servidor/m/estado
+          # (Y los hilos: la lista y las frases de uno; el servidor no mira ?id=, así que siempre son las de «prueba-1».)
+          printf '%s' '{"hilos":[{"id":"prueba-1","titulo":"Repaso del plan","proyecto":"Pruebas","mode":"tool","abierto":true,"pregunta":"¿Sigo con el siguiente paso del plan?","tipo":"permiso","ultima":"He revisado los tres primeros pasos; el cuarto necesita tu permiso.","t":1767000000},{"id":"prueba-2","titulo":"Informe semanal","proyecto":"Pruebas","mode":"","abierto":true,"ultima":"El informe está listo en la carpeta del proyecto.","t":1766990000},{"id":"prueba-3","titulo":"Lilac en el iPhone","proyecto":"Lilac","mode":"done","abierto":false,"ultima":"La ventana flotante ya compila.","t":1766980000}]}' > servidor/m/reloj/hilos
+          printf '%s' '{"id":"prueba-1","frases":[{"quien":"tu","texto":"Repasa el plan y dime qué falta.","t":1766999000},{"quien":"yo","texto":"He revisado los tres primeros pasos: están bien. El cuarto cambia archivos del proyecto.","t":1766999500},{"quien":"yo","texto":"¿Sigo con el siguiente paso del plan?","t":1767000000}]}' > servidor/m/reloj/hilo
+          nohup python3 -m http.server 8765 --bind 127.0.0.1 --directory servidor > servidor.log 2>&1 &
+          sleep 2
+          curl -s http://127.0.0.1:8765/m/estado | head -c 120; echo
+          # (Solo en la prueba: el «PC» va por http. Lilac de verdad va por https, sin excepciones.)
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$APP/Info.plist" || true
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$APP/Info.plist" || true
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$APP/Info.plist" || true
+          for x in "$APP"/PlugIns/*.appex; do [ -d "$x" ] && codesign --force --sign - "$x"; done
+          codesign --force --sign - "$APP"
+          xcrun simctl install "$U" "$APP"
+          xcrun simctl spawn "$U" defaults write "$ID" direccionLilac "http://127.0.0.1:8765"
+          mkdir -p capturas-iphone
+          foto() { xcrun simctl io "$U" screenshot "capturas-iphone/$1.png" || true; }
+          # 1. La app: me traigo el paquete del «PC», salgo en 3D (saludando, como manda el PC), grabo mis
+          #    movimientos para fuera y empieza la isla.
+          xcrun simctl launch "$U" "$ID"
+          sleep 12; foto 1-app
+          sleep 12; foto 1-app-b
+          # 2. Fuera de la app (abro Ajustes): la ventana flotante sale sola, y la isla compacta.
+          xcrun simctl launch "$U" com.apple.Preferences
+          sleep 5; foto 2-flotante-ajustes
+          # 3. A la pantalla de inicio (cierro Ajustes): sigo flotando y moviéndome.
+          xcrun simctl terminate "$U" com.apple.Preferences || true
+          sleep 3; foto 3-flotante-inicio
+          sleep 2; foto 3-flotante-inicio-b
+          # 4. La vista previa de la Live Activity (pantalla bloqueada e isla desplegada; sin dedo no se despliega).
+          xcrun simctl terminate "$U" "$ID" || true
+          xcrun simctl spawn "$U" defaults write "$ID" pruebaVistas -bool true
+          xcrun simctl launch "$U" "$ID"
+          sleep 6; foto 4-vista-previa-isla
+          xcrun simctl terminate "$U" "$ID" || true
+          xcrun simctl spawn "$U" defaults delete "$ID" pruebaVistas || true
+          # 4b. Los hilos: uno abierto (sus frases en burbujas, mi pregunta y el campo para contestarle).
+          xcrun simctl spawn "$U" defaults write "$ID" pruebaHilo prueba-1
+          xcrun simctl launch "$U" "$ID"
+          sleep 8; foto 4b-hilo-abierto
+          xcrun simctl terminate "$U" "$ID" || true
+          xcrun simctl spawn "$U" defaults delete "$ID" pruebaHilo || true
+          # 5. Con lo grabado (como si la GPU no me dejara): en la app y fuera, abriendo la ventana sin tocar.
+          xcrun simctl spawn "$U" defaults write "$ID" flotanteGrabado -bool true
+          xcrun simctl spawn "$U" defaults write "$ID" pruebaFlotante -bool true
+          xcrun simctl launch "$U" "$ID"
+          sleep 9; foto 5-grabado-app
+          xcrun simctl launch "$U" com.apple.Preferences
+          sleep 2; xcrun simctl terminate "$U" com.apple.Preferences || true
+          sleep 3; foto 6-grabado-inicio
+          sleep 2; foto 6-grabado-inicio-b
+          xcrun simctl spawn "$U" log show --last 5m --style compact --predicate 'process == "LilacReloj" OR process == "LilacTelefonoIsla"' > capturas-iphone/registro.txt 2>&1 || true
+          grep -E "LilacFlotante" capturas-iphone/registro.txt | tail -60 || true
+          cp servidor.log capturas-iphone/ || true
+          ls -la capturas-iphone
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: capturas-iphone
+          path: capturas-iphone
           if-no-files-found: ignore

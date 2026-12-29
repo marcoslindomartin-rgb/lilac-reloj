@@ -5,6 +5,7 @@ out/
 iOS/Info.plist
 Watch/Info.plist
 Complicacion/Info.plist
+Actividad/Info.plist
 .DS_Store
 *.entitlements
 __pycache__/

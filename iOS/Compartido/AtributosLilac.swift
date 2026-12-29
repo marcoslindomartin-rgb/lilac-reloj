@@ -26,6 +26,9 @@ struct AtributosLilac: ActivityAttributes {
         var aviso: String?
         /// (29/12/2026) Qué cara del avatar hay en el grupo (avatar|clave): si cambia, la isla se vuelve a dibujar.
         var cara: String? = nil
+        /// (29/12/2026, Marcos: «en la isla sigue apareciendo una esfera morada».) La cara en miniatura, dentro del propio
+        /// estado (un JPEG de ~1,5 KB; el estado admite 4 KB): así llega a la isla aunque la firma no dé grupo de apps.
+        var caraMini: Data? = nil
     }
 
     struct PreguntaIsla: Codable, Hashable {

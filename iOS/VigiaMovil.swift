@@ -96,8 +96,11 @@ final class VigiaMovil: ObservableObject {
         Flotante.shared.cargar(a, ind)
         // (La cara del avatar para la isla: una vez por avatar y paquete.)
         let k = "\(a)|\(ind.clave ?? "")"
-        if UserDefaults.standard.string(forKey: CaraIsla.claveCara) != k, let c = ind.caras.first,
-           CaraIsla.poner(desde: AlmacenMovil.shared.url(a, c)) {
+        if UserDefaults.standard.string(forKey: CaraIsla.claveCara) != k || UserDefaults.standard.data(forKey: CaraIsla.claveMini) == nil, let c = ind.caras.first {
+            let u = AlmacenMovil.shared.url(a, c)
+            // (En el grupo para los widgets, si la firma lo da; y en miniatura para la isla, que va en su estado.)
+            CaraIsla.poner(desde: u)
+            if let m = CaraIsla.mini(desde: u) { UserDefaults.standard.set(m, forKey: CaraIsla.claveMini) }
             UserDefaults.standard.set(k, forKey: CaraIsla.claveCara)
         }
     }

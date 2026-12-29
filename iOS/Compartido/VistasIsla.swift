@@ -29,11 +29,13 @@ enum ColoresIsla {
 struct OrbeIsla: View {
     var modo: String
     var aviso = false
+    /// (29/12/2026) La cara en miniatura que viene en el estado de la isla (si la hay, antes que la del grupo).
+    var cara: Data? = nil
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
             // (29/12/2026) La cara de mi avatar, si la app la ha dejado en el grupo; si no, el orbe.
-            if let img = CaraIsla.imagen() {
+            if let img = cara.flatMap({ UIImage(data: $0) }) ?? CaraIsla.imagen() {
                 Image(uiImage: img)
                     .resizable()
                     .scaledToFill()
@@ -158,7 +160,7 @@ struct VistaBloqueoLilac: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                OrbeIsla(modo: caducada ? "sin" : estado.modo, aviso: estado.pregunta != nil)
+                OrbeIsla(modo: caducada ? "sin" : estado.modo, aviso: estado.pregunta != nil, cara: estado.caraMini)
                     .frame(width: 46, height: 46)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
@@ -185,7 +187,7 @@ struct VistaBloqueoLilac: View {
 struct IslaIzquierda: View {
     let estado: AtributosLilac.ContentState
     var body: some View {
-        OrbeIsla(modo: estado.modo, aviso: estado.pregunta != nil)
+        OrbeIsla(modo: estado.modo, aviso: estado.pregunta != nil, cara: estado.caraMini)
             .frame(width: 42, height: 42)
             .padding(.leading, 2)
     }
@@ -235,7 +237,7 @@ struct IslaAbajo: View {
 struct IslaCompactaIzquierda: View {
     let estado: AtributosLilac.ContentState
     var body: some View {
-        OrbeIsla(modo: estado.modo).frame(width: 22, height: 22)
+        OrbeIsla(modo: estado.modo, cara: estado.caraMini).frame(width: 22, height: 22)
     }
 }
 
@@ -259,6 +261,6 @@ struct IslaCompactaDerecha: View {
 struct IslaMinima: View {
     let estado: AtributosLilac.ContentState
     var body: some View {
-        OrbeIsla(modo: estado.modo, aviso: estado.pregunta != nil).frame(width: 22, height: 22)
+        OrbeIsla(modo: estado.modo, aviso: estado.pregunta != nil, cara: estado.caraMini).frame(width: 22, height: 22)
     }
 }

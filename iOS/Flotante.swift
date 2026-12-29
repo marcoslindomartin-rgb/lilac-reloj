@@ -41,6 +41,17 @@ final class Flotante: NSObject, ObservableObject, @unchecked Sendable {
 
     /// La capa que se ve en la app y que sale a la ventana flotante.
     let capa = AVSampleBufferDisplayLayer()
+    /// (29/12/2026, Marcos: «el flotante de la app se ve peor que el de la web».) La web flota con el vídeo que hace el
+    /// propio PC (flotante.js en Lilac: yo entera, con el modelo completo, 24 fotos/s y mi voz); aquí, fuera de la app,
+    /// solo había fotogramas grabados del modelo ligero. Con el PC a mano, la ventana flotante pone ese mismo vídeo (un
+    /// AVPlayer y su capa, como Safari); sin PC, lo de siempre. La capa del vídeo va debajo de la de siempre (tiene que
+    /// estar en la app para poder flotar; en la app sigo viéndome en vivo encima).
+    let capaPC = AVPlayerLayer()
+    @Published private(set) var conPC = false
+    private var jugador: AVPlayer?
+    private var fuenteLocal: AVPictureInPictureController.ContentSource?
+    private var buscandoPC = false
+    private var paradoDesde: Date?
     private var pip: AVPictureInPictureController?
     private var observaPosible: NSKeyValueObservation?
     private var reintentar = false
@@ -51,6 +62,7 @@ final class Flotante: NSObject, ObservableObject, @unchecked Sendable {
     private var _appActiva = true
     private var _pipActiva = false
     private var _pausada = false
+    private var _pc = false
 
     // El hilo de dibujo: todo lo de aquí abajo se usa solo en él.
     private let cola = DispatchQueue(label: "lilac.flotante", qos: .userInitiated)
@@ -95,6 +107,8 @@ final class Flotante: NSObject, ObservableObject, @unchecked Sendable {
         preparado = true
         capa.videoGravity = .resizeAspect
         capa.backgroundColor = UIColor.black.cgColor
+        capaPC.videoGravity = .resizeAspect
+        capaPC.backgroundColor = UIColor.black.cgColor
         var tb: CMTimebase?
         CMTimebaseCreateWithSourceClock(allocator: kCFAllocatorDefault, sourceClock: CMClockGetHostTimeClock(), timebaseOut: &tb)
         if let tb {
@@ -105,6 +119,7 @@ final class Flotante: NSObject, ObservableObject, @unchecked Sendable {
         activarAudio()
         if AVPictureInPictureController.isPictureInPictureSupported() {
             let fuente = AVPictureInPictureController.ContentSource(sampleBufferDisplayLayer: capa, playbackDelegate: self)
+            fuenteLocal = fuente
             let p = AVPictureInPictureController(contentSource: fuente)
             p.delegate = self
             p.requiresLinearPlayback = true
@@ -123,6 +138,107 @@ final class Flotante: NSObject, ObservableObject, @unchecked Sendable {
         ponerApp(UIApplication.shared.applicationState == .active)
         cola.async { self.arrancarReloj() }
         NSLog("LilacFlotante: preparada (imagen en imagen %@)", pip == nil ? "no" : "sí")
+        if pip != nil {
+            Task { @MainActor [weak self] in
+                while true {
+                    await self?.pasoPC()
+                    try? await Task.sleep(nanoseconds: 4_000_000_000)
+                }
+            }
+        }
+    }
+
+    // MARK: El vídeo del PC
+
+    private var dirPC: String { UserDefaults.standard.string(forKey: Lilac.claveDireccion) ?? "" }
+
+    /// Cada 4 s, con la app delante y la ventana cerrada: si no tengo el vídeo del PC, lo busco; si lo tengo y se ha
+    /// parado (el PC se apaga, o lo deja tras un rato con la app fuera), vuelvo a lo de aquí y lo busco otra vez.
+    @MainActor
+    private func pasoPC() async {
+        guard let p = pip, !p.isPictureInPictureActive, estado.app else { return }
+        guard let j = jugador else { await buscarPC(); return }
+        if j.currentItem?.status == .failed { dejarPC("el vídeo falla"); return }
+        if j.timeControlStatus == .playing { paradoDesde = nil; return }
+        if j.timeControlStatus == .paused { j.play() }
+        if let t = paradoDesde {
+            if Date().timeIntervalSince(t) > 8 { paradoDesde = nil; dejarPC("el vídeo no avanza") }
+        } else {
+            paradoDesde = Date()
+        }
+    }
+
+    @MainActor
+    private func buscarPC() async {
+        let d = dirPC
+        guard !d.isEmpty, jugador == nil, !buscandoPC else { return }
+        buscandoPC = true
+        defer { buscandoPC = false }
+        var lista = false
+        for _ in 0..<25 {
+            guard estado.app, !(pip?.isPictureInPictureActive ?? true) else { return }
+            if let r = try? await Lilac.datos(d, "/m/flotante/empieza", espera: 5) {
+                if r.1 == 403 || r.1 == 404 { return }
+                if r.1 == 200, let o = try? JSONSerialization.jsonObject(with: r.0) as? [String: Any], o["lista"] as? Bool == true { lista = true; break }
+            } else {
+                return
+            }
+            try? await Task.sleep(nanoseconds: 800_000_000)
+        }
+        guard lista, let u = Lilac.url(d, "/m/flotante/directo.m3u8") else { return }
+        let j = AVPlayer(url: u)
+        j.isMuted = true
+        j.allowsExternalPlayback = false
+        jugador = j
+        capaPC.player = j
+        j.play()
+        for _ in 0..<24 {
+            if j.timeControlStatus == .playing && capaPC.isReadyForDisplay { break }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+        guard jugador === j else { return }
+        guard j.timeControlStatus == .playing, let p = pip, !p.isPictureInPictureActive else { dejarPC("no arranca"); return }
+        p.contentSource = AVPictureInPictureController.ContentSource(playerLayer: capaPC)
+        p.requiresLinearPlayback = true
+        p.canStartPictureInPictureAutomaticallyFromInline = UserDefaults.standard.object(forKey: Flotante.claveAuto) as? Bool ?? true
+        conPC = true
+        candado.lock(); _pc = true; candado.unlock()
+        cola.async { self.publicar() }
+        suceso("app: la ventana flotante pone el vídeo del PC")
+    }
+
+    @MainActor
+    private func dejarPC(_ por: String) {
+        guard let p = pip, !p.isPictureInPictureActive else { return }
+        if conPC, let f = fuenteLocal {
+            p.contentSource = f
+            p.canStartPictureInPictureAutomaticallyFromInline = UserDefaults.standard.object(forKey: Flotante.claveAuto) as? Bool ?? true
+        }
+        jugador?.pause()
+        capaPC.player = nil
+        jugador = nil
+        if conPC { suceso("app: vuelvo a lo dibujado en el iPhone (\(por))") }
+        conPC = false
+        candado.lock(); _pc = false; candado.unlock()
+        cola.async { self.publicar() }
+    }
+
+    /// Lo que pasa en el iPhone, al registro del flotante en el PC (flotante.log de Lilac).
+    private func suceso(_ t: String) {
+        NSLog("LilacFlotante: %@", t)
+        let d = dirPC
+        guard !d.isEmpty else { return }
+        let limpio = t.replacingOccurrences(of: "&", with: " ").replacingOccurrences(of: "=", with: " ")
+        Task.detached { _ = try? await Lilac.datos(d, "/m/flotante/suceso", consulta: "e=" + limpio, espera: 6) }
+    }
+
+    /// Mi voz en la ventana: con el vídeo del PC, suena en él (y el PC no la dice dos veces); en la app, callada.
+    @MainActor
+    private func vozPC(_ on: Bool) {
+        guard conPC, let j = jugador else { return }
+        j.isMuted = !on
+        let d = dirPC
+        Task.detached { _ = try? await Lilac.datos(d, "/m/flotante/sonido", consulta: on ? "on=1" : "on=0", espera: 6) }
     }
 
     /// El botón «Flotante»: abre o cierra la ventana.
@@ -187,6 +303,9 @@ final class Flotante: NSObject, ObservableObject, @unchecked Sendable {
     private func ponerApp(_ activa: Bool) {
         candado.lock(); _appActiva = activa; candado.unlock()
         if activa { activarAudio() }
+        // (Al volver a la app: si el vídeo del PC se paró mientras estaba fuera, a lo de aquí ya, y se busca de nuevo;
+        // así la ventana nunca sale con un vídeo congelado.)
+        if activa { Task { @MainActor in if self.conPC, let j = self.jugador, j.timeControlStatus != .playing { self.dejarPC("vuelvo a la app") } } }
         cola.async {
             if activa {
                 // (Con la app delante, la GPU vuelve a valer.)
@@ -205,9 +324,9 @@ final class Flotante: NSObject, ObservableObject, @unchecked Sendable {
         NSLog("LilacFlotante: ventana flotante %@", v ? "abierta" : "cerrada")
     }
 
-    private var estado: (app: Bool, pip: Bool, pausada: Bool) {
+    private var estado: (app: Bool, pip: Bool, pausada: Bool, pc: Bool) {
         candado.lock(); defer { candado.unlock() }
-        return (_appActiva, _pipActiva, _pausada)
+        return (_appActiva, _pipActiva, _pausada, _pc)
     }
 
     private func activarAudio() {
@@ -242,8 +361,8 @@ final class Flotante: NSObject, ObservableObject, @unchecked Sendable {
 
     private func tic() {
         let e = estado
-        // (Ni la app delante ni la ventana abierta: nada que dibujar.)
-        guard e.app || e.pip, !e.pausada else { return }
+        // (Ni la app delante ni la ventana abierta: nada que dibujar. Con la ventana en el vídeo del PC, tampoco fuera.)
+        guard e.app || (e.pip && !e.pc), !e.pausada else { return }
         let ahora = Date()
         guard let fig = figura else { cuadroOrbe(ahora); return }
         fig.sigoAlPC = ahora.timeIntervalSince(ultimaPC) < 6
@@ -446,7 +565,8 @@ final class Flotante: NSObject, ObservableObject, @unchecked Sendable {
     /// Lo que se ve en la app: si voy en vivo o con lo grabado, y cómo va la grabación. (Solo si cambia.)
     private func publicar() {
         let m: String
-        if figura == nil { m = "Esperando a tu avatar (mientras, mi orbe)" }
+        if estado.pc { m = "En la ventana flotante, el vídeo del PC (como en la web)" }
+        else if figura == nil { m = "Esperando a tu avatar (mientras, mi orbe)" }
         else if conGrabado() { m = (grabacion?.tiene(figura!.indice.reposo) ?? false) ? "Con lo grabado (la GPU no me deja fuera de la app)" : "Sin nada grabado aún: abre la app un rato" }
         else { m = "En 3D, en vivo" }
         let gr = grabacion?.progreso ?? ""
@@ -519,10 +639,12 @@ extension Flotante: AVPictureInPictureControllerDelegate, AVPictureInPictureSamp
     func pictureInPictureControllerDidStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         reintentar = false
         ponerPiP(true)
+        MainActor.assumeIsolated { vozPC(true) }
     }
 
     func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         ponerPiP(false)
+        MainActor.assumeIsolated { vozPC(false) }
     }
 
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {

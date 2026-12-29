@@ -19,6 +19,9 @@ struct CapaFlotante: UIViewRepresentable {
 
         func reclamar() {
             let capa = Flotante.shared.capa
+            // (29/12/2026) Debajo, la capa del vídeo del PC: la que sale a la ventana flotante cuando hay PC.
+            let pc = Flotante.shared.capaPC
+            if pc.superlayer !== layer { layer.insertSublayer(pc, at: 0) }
             if capa.superlayer !== layer { layer.addSublayer(capa) }
             setNeedsLayout()
         }
@@ -30,6 +33,7 @@ struct CapaFlotante: UIViewRepresentable {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             capa.frame = bounds
+            if Flotante.shared.capaPC.superlayer === layer { Flotante.shared.capaPC.frame = bounds }
             CATransaction.commit()
         }
     }

@@ -494,6 +494,10 @@ struct IslaAbajo: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 2)
+        // (30/12/2026) Algo de margen a los lados y abajo: la esquina redondeada de la isla desplegada cortaba la primera
+        // letra de la última línea (se vio en la captura de la isla de verdad).
+        .padding(.horizontal, 8)
+        .padding(.bottom, 4)
     }
 }
 

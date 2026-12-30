@@ -215,7 +215,7 @@ struct BotonAbrirHilo: View {
 }
 
 /// Lo que hago, en un círculo de su color (con el punto naranja si te pregunto algo).
-struct IconoModo: View {
+struct SimboloModoIsla: View {
     let estado: AtributosLilac.ContentState
     var lado: CGFloat = 36
 
@@ -385,7 +385,7 @@ struct VistaBloqueoLilac: View {
                     OrbeIsla(modo: caducada ? "sin" : estado.modo, aviso: estado.pregunta != nil, cara: estado.caraMini)
                         .frame(width: 42, height: 42)
                 } else if conFranja {
-                    IconoModo(estado: estado, lado: 34)
+                    SimboloModoIsla(estado: estado, lado: 34)
                 } else {
                     FiguraIsla(estado: estado, lado: 42, aviso: estado.pregunta != nil)
                 }
@@ -428,7 +428,7 @@ struct IslaIzquierda: View {
                     .frame(width: 42, height: 42)
             } else if estado.pregunta == nil {
                 // (Yo voy abajo, en la franja; aquí, lo que hago.)
-                IconoModo(estado: estado, lado: 36)
+                SimboloModoIsla(estado: estado, lado: 36)
             } else {
                 // (Con pregunta no hay franja: aquí, yo, quieta.)
                 FiguraIsla(estado: estado, lado: 42, aviso: true)

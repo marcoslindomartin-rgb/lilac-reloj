@@ -82,14 +82,15 @@ final class FigurasIsla {
                 let c = us.compactMap { u in (try? Data(contentsOf: u)).flatMap { FigurasIsla.ajustar($0) } }
                 if !c.isEmpty { listos[p] = c }
             }
+            let hechas = listos
             await MainActor.run {
                 let f = FigurasIsla.shared
                 guard f.preparando == k else { return }
-                f.cuadros = listos
+                f.cuadros = hechas
                 f.cuerpo = cuerpo
                 f.clave = k
                 f.preparando = ""
-                NSLog("LilacFlotante: figuritas de la isla: %@", listos.keys.sorted().map { "\($0) \(listos[$0]?.count ?? 0)" }.joined(separator: ", "))
+                NSLog("LilacFlotante: figuritas de la isla: %@", hechas.keys.sorted().map { p in "\(p) \(hechas[p]?.count ?? 0) (\(hechas[p]?.map { $0.count }.max() ?? 0) B)" }.joined(separator: ", "))
             }
         }
     }

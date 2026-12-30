@@ -51,12 +51,11 @@ final class CapturasIsla: XCTestCase {
             XCUIDevice.shared.press(.home)
             sleep(1)
             _ = XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
+            sleep(2)
+            // (Al bloquear se apaga la pantalla, y con ella apagada la captura no llega: la despierto antes.)
+            XCUIDevice.shared.press(.home)
             sleep(3)
             guardar("\(n)d-bloqueo")
-            // (Si la pantalla se ha apagado al bloquear, la despierto.)
-            XCUIDevice.shared.press(.home)
-            sleep(2)
-            guardar("\(n)e-bloqueo-despierta")
             // (La primera vez, iOS pregunta en la pantalla bloqueada si deja las Live Activities de Lilac, y la
             // pregunta tapa la mitad de abajo: en este simulador de pruebas, sí.)
             for t in ["Allow", "Permitir"] where sb.buttons[t].exists {

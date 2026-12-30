@@ -182,15 +182,30 @@ struct PildoraEstado: View {
     }
 }
 
-/// (Pruebas) La Live Activity como se ve en la pantalla bloqueada y en la isla desplegada, con un estado de ejemplo.
+/// (Pruebas) (30/12/2026) La vista previa con lo que la app prepara para la isla en cada latido (la figurita de ahora,
+/// por dónde voy, mis subtítulos…), para verla moverse en las capturas del simulador; sin nada aún, el ejemplo.
+struct VistaPreviaIslaViva: View {
+    @ObservedObject private var viva = IslaViva.shared
+
+    var body: some View {
+        VistaPreviaIsla(estado: viva.estado ?? VistaPreviaIsla.ejemplo, conDatos: true)
+            .onAppear { IslaViva.shared.mirando = true }
+            .onDisappear { IslaViva.shared.mirando = false }
+    }
+}
+
+/// (Pruebas) La Live Activity como se ve en la pantalla bloqueada y en la isla (desplegada, compacta y mínima). En el
+/// simulador no se puede desplegar la isla de verdad sin dedo.
 struct VistaPreviaIsla: View {
     let estado: AtributosLilac.ContentState
+    /// (30/12/2026) Con los datos de la isla animada debajo (postura, x, pesos) y mis figuritas.
+    var conDatos = false
 
     var body: some View {
         ZStack {
             LinearGradient(colors: [Color(red: 0.2, green: 0.25, blue: 0.45), Color(red: 0.45, green: 0.3, blue: 0.55)], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
-            VStack(spacing: 22) {
+            VStack(spacing: 14) {
                 Text("Vista previa (pruebas)").font(.caption).foregroundStyle(.white.opacity(0.7))
                 // La isla desplegada.
                 VStack(alignment: .leading, spacing: 8) {
@@ -204,23 +219,65 @@ struct VistaPreviaIsla: View {
                 .padding(16)
                 .background(Color.black, in: RoundedRectangle(cornerRadius: 40))
                 .padding(.horizontal, 10)
-                // La isla compacta.
-                HStack {
-                    IslaCompactaIzquierda(estado: estado)
-                    Spacer()
-                    IslaCompactaDerecha(estado: estado)
+                HStack(spacing: 18) {
+                    // La isla compacta (con el hueco de la cámara en medio, por donde cruzo al andar).
+                    HStack(spacing: 0) {
+                        IslaCompactaIzquierda(estado: estado)
+                            .frame(minWidth: 36, alignment: .leading)
+                        Spacer(minLength: 0)
+                        Capsule().fill(Color(white: 0.1)).frame(width: 90, height: 26)
+                        Spacer(minLength: 0)
+                        IslaCompactaDerecha(estado: estado)
+                            .frame(minWidth: 36, alignment: .trailing)
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(width: 250, height: 37)
+                    .background(Color.black, in: Capsule())
+                    // La mínima.
+                    IslaMinima(estado: estado)
+                        .frame(width: 37, height: 37)
+                        .background(Color.black, in: Circle())
                 }
-                .padding(.horizontal, 10)
-                .frame(width: 230, height: 36)
-                .background(Color.black, in: Capsule())
                 // La pantalla bloqueada.
                 VistaBloqueoLilac(estado: estado)
                     .background(ColoresIsla.fondo.opacity(0.92), in: RoundedRectangle(cornerRadius: 22))
                     .padding(.horizontal, 12)
-                Spacer()
+                if conDatos { datos }
+                Spacer(minLength: 0)
             }
-            .padding(.top, 20)
+            .padding(.top, 14)
         }
+    }
+
+    /// Lo que lleva el estado (y cuánto ocupa: iOS no admite más de 4 KB) y las figuritas que tengo, por postura.
+    @ViewBuilder private var datos: some View {
+        let bytes = (try? JSONEncoder().encode(estado))?.count ?? 0
+        VStack(alignment: .leading, spacing: 6) {
+            Text("postura \(estado.postura ?? "—") · x \(String(format: "%.2f", estado.posX)) · mira \(estado.mira ?? 1) · figurita \(estado.sprite?.count ?? 0) B · estado \(bytes) B")
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.white.opacity(0.85))
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(FigurasIsla.shared.resumen) { r in
+                        VStack(spacing: 2) {
+                            Group {
+                                if let d = r.primera, let img = UIImage(data: d) {
+                                    Image(uiImage: img).resizable().interpolation(.medium).scaledToFit()
+                                } else {
+                                    Image(systemName: "questionmark.square.dashed").foregroundStyle(.white.opacity(0.4))
+                                }
+                            }
+                            .frame(width: 34, height: 34)
+                            .background(Color.black, in: RoundedRectangle(cornerRadius: 6))
+                            Text(r.postura).font(.system(size: 9, weight: .semibold))
+                            Text(r.n == 0 ? "falta" : "\(r.n) · \(r.bytes) B").font(.system(size: 8).monospacedDigit())
+                        }
+                        .foregroundStyle(.white.opacity(0.85))
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 16)
     }
 
     static let ejemplo = AtributosLilac.ContentState(

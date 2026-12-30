@@ -4,6 +4,8 @@
 // LiveActivityIntent: los ejecuta la app, sin abrirse.
 // (29/12/2026) Y mis widgets de la pantalla de inicio y de la bloqueada y, en iOS 18, el botón «Lilac» del centro de
 // control (WidgetsLilac.swift).
+// (30/12/2026) La isla animada (mi figurita, que anda y cambia con lo que hago), «Callar» y «Abrir hilo»: todo en las
+// vistas de iOS/Compartido/VistasIsla.swift; la animación la marca la app con cada estado nuevo.
 import ActivityKit
 import SwiftUI
 import WidgetKit
@@ -20,9 +22,10 @@ struct ExtensionIslaLilac: WidgetBundle {
     }
 }
 
-/// (29/12/2026) Tocar el aviso: el hilo de mi pregunta (o la lista de hilos).
+/// (29/12/2026) Tocar el aviso: el hilo de mi pregunta (o la lista de hilos). (30/12/2026) Sin pregunta, el del chat en
+/// el que trabajo, si la app lo sabe.
 func enlaceHilo(_ e: AtributosLilac.ContentState) -> URL? {
-    DatosWidget.enlace(sid: e.pregunta?.sid)
+    DatosWidget.enlace(sid: e.hiloParaAbrir)
 }
 
 struct ActividadLilac: Widget {

@@ -3,6 +3,8 @@
 // la mantiene viva); con él, mi movimiento y mi cara a la ventana, la isla al día y, si cambio de avatar en el PC, su
 // paquete al almacén del iPhone. Sin la dirección, nada. (El relevo con el reloj va aparte, en EnlaceTelefono.)
 // (29/12/2026) Y mis widgets al día (EscritorWidget, en WidgetsMovil.swift: él decide cuándo recargarlos).
+// (30/12/2026) Y las figuritas de la isla (FigurasIsla) del avatar que está en el iPhone; las que no llegaron, se vuelven
+// a pedir como mucho cada minuto.
 import Foundation
 import UIKit
 
@@ -21,6 +23,9 @@ final class VigiaMovil: ObservableObject {
 
     private var tarea: Task<Void, Never>?
     private var trayendo: String?
+    /// (30/12/2026) La última vez que se pidieron las figuritas de la isla que faltaban.
+    private var islaPedida = Date.distantPast
+    private var trayendoIsla = false
 
     private var dir: String { UserDefaults.standard.string(forKey: Lilac.claveDireccion) ?? "" }
 
@@ -29,6 +34,7 @@ final class VigiaMovil: ObservableObject {
         guard tarea == nil else { return }
         if let a = UserDefaults.standard.string(forKey: AlmacenMovil.claveAvatar), let ind = AlmacenMovil.shared.indice(a), AlmacenMovil.shared.tiene3D(a, ind) {
             Flotante.shared.cargar(a, ind)
+            FigurasIsla.shared.preparar(a, ind)
             paquete = "Avatar \(a) en el iPhone."
         }
         tarea = Task { [weak self] in
@@ -100,6 +106,20 @@ final class VigiaMovil: ObservableObject {
         let t = "Avatar \(a) en el iPhone."
         if paquete != t { paquete = t }
         Flotante.shared.cargar(a, ind)
+        // (30/12/2026) Mis figuritas para la isla (una vez por avatar y paquete) y, si faltan algunas, otra vez a por ellas.
+        FigurasIsla.shared.preparar(a, ind)
+        let d = dir
+        if !trayendoIsla, !d.isEmpty, Date().timeIntervalSince(islaPedida) > 60 {
+            islaPedida = Date()
+            if !AlmacenMovil.shared.faltanIsla(a, ind).isEmpty {
+                trayendoIsla = true
+                Task { [weak self] in
+                    let n = await AlmacenMovil.shared.traerIsla(d, a, ind)
+                    self?.trayendoIsla = false
+                    if n > 0 { FigurasIsla.shared.preparar(a, ind, forzar: true) }
+                }
+            }
+        }
         // (La cara del avatar para la isla: una vez por avatar y paquete.)
         let k = "\(a)|\(ind.clave ?? "")"
         if UserDefaults.standard.string(forKey: CaraIsla.claveCara) != k || UserDefaults.standard.data(forKey: CaraIsla.claveMini) == nil, let c = ind.caras.first {

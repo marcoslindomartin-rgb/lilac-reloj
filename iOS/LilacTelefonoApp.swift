@@ -387,7 +387,8 @@ struct VistaTelefono: View {
             // Al salir: lo que les quede por enseñar a mis widgets.
             if f == .active { PeticionFlotante.shared.recoger() } else { EscritorWidget.alSalir() }
         }
-        .sheet(isPresented: $previa) { VistaPreviaIsla(estado: VistaPreviaIsla.ejemplo) }
+        // (30/12/2026) La vista previa, con lo que la app prepara para la isla en cada latido (se mueve).
+        .sheet(isPresented: $previa) { VistaPreviaIslaViva() }
         .task(id: fase) {
             // Con la app delante: cada medio minuto, por si has cambiado de avatar en el PC.
             while !Task.isCancelled, fase == .active {

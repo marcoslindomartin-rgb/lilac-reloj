@@ -21,7 +21,8 @@ jobs:
       matrix:
         mac: [macos-26, macos-15, macos-15-intel]
     runs-on: ${{ matrix.mac }}
-    timeout-minutes: 60
+    # (30/12/2026) 75 minutos: con las capturas de la isla animada y su prueba de interfaz, el Mac Intel se acerca a 50.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v5
       - name: Generar el proyecto (XcodeGen)
@@ -201,7 +202,7 @@ jobs:
       - name: El iPhone con un PC de prueba, y capturas
         if: matrix.mac == 'macos-26' || matrix.mac == 'macos-15-intel'
         continue-on-error: true
-        timeout-minutes: 22
+        timeout-minutes: 28
         run: |
           set -e
           U=${{ steps.iphone.outputs.udid }}
@@ -327,10 +328,83 @@ jobs:
           # 8. lilacreloj://hilo/prueba-1, lo que hacen mis widgets si hay pregunta: ese hilo, abierto.
           xcrun simctl openurl "$U" "lilacreloj://hilo/prueba-1" || true
           sleep 6; foto 8-enlace-hilo
-          xcrun simctl spawn "$U" log show --last 8m --style compact --predicate 'process == "LilacReloj" OR process == "LilacTelefonoIsla"' > capturas-iphone/registro.txt 2>&1 || true
-          grep -E "LilacFlotante" capturas-iphone/registro.txt | tail -60 || true
+          # 9. (30/12/2026) La isla animada: la vista previa con lo que la app prepara en cada latido (la figurita de ahora,
+          #    por dónde voy, mis subtítulos; debajo, lo que pesa el estado y mis figuritas por postura), con el «PC» en
+          #    varios estados (herramientas/estado-demo.py). Trabajando: ando de un lado a otro y, a los 12 s, pienso.
+          xcrun simctl terminate "$U" "$ID" || true
+          python3 herramientas/estado-demo.py servidor tool
+          xcrun simctl spawn "$U" defaults write "$ID" pruebaVistas -bool true
+          xcrun simctl launch "$U" "$ID"
+          sleep 4
+          for k in 1 2 3 4 5; do foto "9a-isla-anda-$k"; sleep 1.5; done
+          sleep 5; foto 9a-isla-piensa
+          # 9b. Fuera de la app (Ajustes): la isla compacta de verdad, mientras la app siga viva (al andar, cruzo por
+          #     detrás de la cámara al otro lado).
+          xcrun simctl launch "$U" com.apple.Preferences
+          for k in 1 2 3 4 5 6; do sleep 1.5; foto "9b-isla-compacta-$k"; done
+          xcrun simctl terminate "$U" com.apple.Preferences || true
+          xcrun simctl terminate "$U" "$ID" || true
+          # 9c. Hablando (una frase larga: el trozo que voy diciendo, y «Callar»).
+          python3 herramientas/estado-demo.py servidor idle --dice "Estoy repasando el plan contigo: los tres primeros pasos están bien y el cuarto cambia archivos del proyecto, así que antes te pregunto."
+          xcrun simctl launch "$U" "$ID"
+          sleep 7; foto 9c-isla-habla
+          # 9d. Acabo de terminar: celebro (sus figuritas pesan más de 1,8 KB: la app las recomprime).
+          python3 herramientas/estado-demo.py servidor done
+          sleep 5; foto 9d-isla-celebra
+          # 9e. En reposo con una pregunta: duda; sin franja, yo quieta a la izquierda, con «Sí» y «No».
+          python3 herramientas/estado-demo.py servidor idle --pregunta
+          sleep 5; foto 9e-isla-duda
+          # 9f. Pensando, con una pregunta y diciéndola: «Callar» junto a «Sí» y «No».
+          python3 herramientas/estado-demo.py servidor thinking --pregunta --dice "¿Sigo con el siguiente paso del plan?"
+          sleep 5; foto 9f-isla-pregunta-habla
+          xcrun simctl terminate "$U" "$ID" || true
+          xcrun simctl spawn "$U" defaults delete "$ID" pruebaVistas || true
+          xcrun simctl spawn "$U" log show --last 12m --style compact --predicate 'process == "LilacReloj" OR process == "LilacTelefonoIsla"' > capturas-iphone/registro.txt 2>&1 || true
+          grep -E "LilacFlotante" capturas-iphone/registro.txt | tail -90 || true
           cp servidor.log capturas-iphone/ || true
           ls -la capturas-iphone
+      # ---- (30/12/2026) La Live Activity de verdad, desplegada y en la pantalla bloqueada: una prueba de interfaz
+      # (PruebasUI/CapturasIsla.swift) hace de dedo, mantiene pulsada la isla y bloquea el iPhone. La app se compila otra
+      # vez para la prueba (con el permiso de http para el «PC» de prueba). Si falla, lo demás ya está guardado.
+      - name: La isla desplegada y la pantalla bloqueada (prueba de interfaz)
+        if: matrix.mac == 'macos-26' || matrix.mac == 'macos-15-intel'
+        continue-on-error: true
+        timeout-minutes: 20
+        run: |
+          set -e
+          U=${{ steps.iphone.outputs.udid }}
+          [ -n "$U" ]
+          mkdir -p capturas-iphone
+          # (El «PC» de prueba sigue en marcha desde el paso anterior; si no, otra vez.)
+          if ! curl -s -m 3 http://127.0.0.1:8765/m/estado >/dev/null; then
+            nohup python3 -m http.server 8765 --bind 127.0.0.1 --directory servidor > servidor-2.log 2>&1 &
+            sleep 2
+          fi
+          xcodebuild build-for-testing -project LilacReloj.xcodeproj -scheme LilacReloj -destination "id=$U" -derivedDataPath dd \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= | tail -25
+          APP=dd/Build/Products/Debug-iphonesimulator/LilacReloj.app
+          ls "$APP" "$APP/PlugIns" || true
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$APP/Info.plist" || true
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$APP/Info.plist" || true
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$APP/Info.plist" || true
+          for x in "$APP"/PlugIns/*.appex; do [ -d "$x" ] && codesign --force --sign - "$x"; done
+          codesign --force --sign - "$APP"
+          XT=$(ls dd/Build/Products/*.xctestrun | head -1)
+          echo "xctestrun: $XT"
+          prueba() {
+            TEST_RUNNER_CAPTURAS="$PWD/capturas-iphone" TEST_RUNNER_DIRECCION="http://127.0.0.1:8765" \
+              xcodebuild test-without-building -xctestrun "$XT" -destination "id=$U" -resultBundlePath "res-$1.xcresult" \
+              -only-testing:"LilacRelojPruebasUI/CapturasIsla/$1" 2>&1 | tail -30 || true
+            mkdir -p "capturas-iphone/xcresult-$1"
+            xcrun xcresulttool export attachments --path "res-$1.xcresult" --output-path "capturas-iphone/xcresult-$1" || true
+          }
+          # Con una pregunta mía y diciéndola: la desplegada (sin franja, yo quieta, «Sí», «No» y «Callar»).
+          python3 herramientas/estado-demo.py servidor idle --pregunta --dice "¿Sigo con el siguiente paso del plan?"
+          prueba testPregunta
+          # Trabajando: la compacta y la desplegada mientras ando, y la pantalla bloqueada.
+          python3 herramientas/estado-demo.py servidor tool
+          prueba testAndando
+          ls -laR capturas-iphone | tail -60
       # (El de macOS 26 con su nombre de siempre; el del Intel, aparte: dos con el mismo nombre harían fallar la subida.)
       - uses: actions/upload-artifact@v5
         if: always() && (matrix.mac == 'macos-26' || matrix.mac == 'macos-15-intel')

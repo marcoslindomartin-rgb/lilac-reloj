@@ -153,8 +153,111 @@ for i in range(3):
     open(os.path.join(out, f'cara_{i}.png'), 'wb').write(foto(i * 0.25, png=True, tam=(160, 160)))
 fb, V, T = figura()
 open(os.path.join(out, 'figura.l3d'), 'wb').write(fb)
+
+# ---- (30/12/2026) Las figuritas de la isla dinámica del iPhone (el campo «isla» del índice): un muñeco lila dibujado,
+# JPEG de 64×64 sobre negro, por postura. «anda» mira a la derecha (la app lo voltea al ir a la izquierda). Las de
+# «celebra» llevan confeti y van con mucha calidad, para que pesen más de 1,8 KB y la app tenga que recomprimirlas.
+LADO, K = 64, 4
+
+def figurita(postura, i):
+    # (Lienzo algo mayor que el muñeco: arriba queda sitio para los puntos de pensar, la interrogación y las zetas.)
+    S = LADO * K * 5 // 4
+    im = Image.new('RGB', (S, S), (0, 0, 0))
+    d = ImageDraw.Draw(im)
+    lila, oscuro, claro, blanco = (170, 140, 255), (95, 65, 180), (225, 212, 255), (245, 240, 255)
+    cx, suelo, salto, inclina, mira = S / 2, S * 0.94, 0, 0, 0
+    brazos = ((-40, 70), (40, 70))   # manos respecto a los hombros
+    piernas = (0, 0)                 # ángulo de cada pierna (grados)
+    boca, ojos = 4, 'abiertos'
+    if postura == 'reposo':
+        salto = (0, 3)[i % 2]
+    elif postura == 'anda':
+        a = (24, 0, -24, 0)[i % 4]
+        piernas, mira, salto = (a, -a), 12, (0, -5, 0, -5)[i % 4]
+        brazos = ((-14 - a, 66), (14 + a, 66))
+        inclina = 6
+    elif postura == 'habla':
+        boca = (4, 16, 9)[i % 3]
+        brazos = ((-40, 70), (52, (-10, 6, -4)[i % 3]))
+    elif postura == 'piensa':
+        brazos = ((-40, 70), (6, 8))
+        mira, ojos = -8, 'arriba'
+    elif postura == 'celebra':
+        brazos = ((-56, -64), (56, -64))
+        salto, boca = (0, -22, -10)[i % 3], 14
+    elif postura == 'duda':
+        brazos = ((-40, 70), (8, -52))
+        inclina, ojos = (-10, -6)[i % 2], 'duda'
+    elif postura == 'duerme':
+        ojos, boca, inclina, salto = 'cerrados', 3, 14, 6
+    y0 = salto
+    cadera, hombro, cabeza = suelo - 70 + y0, suelo - 150 + y0, suelo - 192 + y0
+    hx = cx + inclina
+    # el confeti
+    if postura == 'celebra':
+        rnd = __import__('random').Random(7 + i)
+        for _ in range(70):
+            x, y, r = rnd.uniform(0, S), rnd.uniform(0, S * 0.75), rnd.uniform(3, 7)
+            d.ellipse([x - r, y - r, x + r, y + r], fill=(rnd.randint(80, 255), rnd.randint(80, 255), rnd.randint(80, 255)))
+    # las piernas (al andar, las dos desde el mismo sitio, como vistas de lado)
+    for k, sx in enumerate((-4, 4) if postura == 'anda' else (-14, 14)):
+        ang = math.radians(piernas[k])
+        d.line([(cx + sx, cadera), (cx + sx + 62 * math.sin(ang), cadera + 62 * math.cos(ang))], fill=oscuro, width=16)
+    # el cuerpo
+    d.rounded_rectangle([cx - 34 + inclina / 2, hombro - 6, cx + 34 + inclina / 2, cadera + 8], radius=26, fill=lila)
+    # los brazos
+    for k, sx in enumerate((-30, 30)):
+        bx, by = cx + sx + inclina / 2, hombro + 10
+        mx, my = brazos[k]
+        d.line([(bx, by), (bx + mx, by + my)], fill=lila, width=14)
+        d.ellipse([bx + mx - 9, by + my - 9, bx + mx + 9, by + my + 9], fill=claro)
+    # la cabeza
+    d.ellipse([hx - 44, cabeza - 44, hx + 44, cabeza + 44], fill=claro, outline=lila, width=6)
+    ex, ey = hx + mira, cabeza - 4 - (8 if ojos == 'arriba' else 0)
+    for sx in (-16, 16):
+        if ojos == 'cerrados':
+            d.arc([ex + sx - 9, ey - 6, ex + sx + 9, ey + 8], 20, 160, fill=oscuro, width=5)
+        else:
+            d.ellipse([ex + sx - 6, ey - 8, ex + sx + 6, ey + 8], fill=oscuro)
+    if ojos == 'duda':
+        d.line([(ex + 6, ey - 20), (ex + 26, ey - 26)], fill=oscuro, width=5)
+    d.ellipse([ex - 9, cabeza + 18 - boca / 2, ex + 9, cabeza + 18 + boca / 2], fill=oscuro)
+    # lo que va por encima: los puntos de pensar, la interrogación y las zetas (con trazos, sin letras)
+    if postura == 'piensa':
+        for k in range(2 + i % 2):
+            r = 6 + 3 * k
+            px, py = hx + 54 + 22 * k, cabeza - 50 - 22 * k
+            d.ellipse([px - r, py - r, px + r, py + r], fill=blanco)
+    if postura == 'duda':
+        qx, qy = hx + 62, cabeza - 70
+        d.arc([qx - 20, qy - 22, qx + 20, qy + 18], 180, 90, fill=(255, 170, 60), width=9)
+        d.line([(qx, qy + 18), (qx, qy + 34)], fill=(255, 170, 60), width=9)
+        d.ellipse([qx - 6, qy + 44, qx + 6, qy + 56], fill=(255, 170, 60))
+    if postura == 'duerme':
+        for k in range(2):
+            z, zx, zy = 16 + 6 * k, hx + 50 + 26 * k, cabeza - 50 - 30 * k - 8 * (i % 2)
+            d.line([(zx, zy), (zx + z, zy), (zx, zy + z), (zx + z, zy + z)], fill=blanco, width=5)
+    filtro = Image.Resampling.LANCZOS if hasattr(Image, 'Resampling') else Image.LANCZOS
+    b = io.BytesIO()
+    im.resize((LADO, LADO), filtro).save(b, 'JPEG', quality=97 if postura == 'celebra' else 85)
+    return b.getvalue()
+
+POSTURAS = {'reposo': 2, 'anda': 4, 'habla': 3, 'piensa': 2, 'celebra': 3, 'duda': 2, 'duerme': 2}
+isla = {}
+for p, n in POSTURAS.items():
+    isla[p] = []
+    for i in range(n):
+        nombre = f'isla_{p}_{i}.jpg'
+        open(os.path.join(out, nombre), 'wb').write(figurita(p, i))
+        isla[p].append(nombre)
+# (Pruebas de la tolerancia de la app: una figurita que el «PC» no tiene y una postura que no es una lista. La app tiene
+# que seguir sacando el avatar y la isla con lo demás.)
+isla['duerme'].append('isla_duerme_9.jpg')
+isla['rara'] = 5
+
 ind = {'version': 4, 'fps': FPS, 'cuerpo': True, 'quieta': 'quieta.jpg', 'caras': [f'cara_{i}.png' for i in range(3)], 'clips': clips,
        'figura': {'archivo': 'figura.l3d', 'bytes': len(fb), 'huesos': 3, 'tris': T, 'verts': V},
-       'bytes': sum(c['huesosBytes'] for c in clips) + len(fb), 'clave': 'demo'}
+       'bytes': sum(c['huesosBytes'] for c in clips) + len(fb), 'clave': 'demo', 'isla': isla}
 json.dump(ind, open(os.path.join(out, 'indice.json'), 'w'), indent=1)
-print('paquete de prueba:', len(clips), 'movimientos, figura de', T, 'triángulos,', ind['bytes'], 'bytes')
+pesos = {p: max(os.path.getsize(os.path.join(out, f)) for f in isla[p] if os.path.exists(os.path.join(out, f))) for p in POSTURAS}
+print('paquete de prueba:', len(clips), 'movimientos, figura de', T, 'triángulos,', ind['bytes'], 'bytes; figuritas de la isla (lo que pesa la mayor):', pesos)

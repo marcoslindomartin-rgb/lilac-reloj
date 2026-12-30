@@ -2,6 +2,8 @@
 // quieta.jpg (la foto mientras llega el 3D), cara_0..2.png (la complicación), figura.l3d (mi malla, para el
 // gemelo 3D) y un .lrh por movimiento (dónde está cada hueso en cada fotograma).
 // (El modo de fotos, con un .lrj por movimiento y la vuelta, está guardado en la rama «con-fotos».)
+// (30/12/2026) Y, si el PC las hace, las figuritas de la isla dinámica del iPhone (isla): JPEG de 64×64 por postura.
+// El reloj no las usa ni las baja (no van en archivosEnOrden).
 import Foundation
 
 struct IndicePaquete: Codable, Equatable {
@@ -42,6 +44,10 @@ struct IndicePaquete: Codable, Equatable {
     let bytes: Int?
     let clave: String?
     let figura: Figura?
+    /// (30/12/2026, Marcos: «que en la Dynamic Island te muevas o la uses más».) Las figuritas de la isla del iPhone,
+    /// por postura (reposo, anda, habla, piensa, celebra, duda, duerme): los nombres de sus JPEG de 64×64, en orden.
+    /// Opcional y tolerante: si falta, o viene algo raro, no estorba al resto del índice (ver init(from:)).
+    let isla: [String: [String]]?
 
     /// El reposo: el bucle de siempre (los bustos tienen el suyo, de ida y vuelta).
     var reposo: String { clips.contains { $0.id == "idle" } ? "idle" : (clips.first { $0.bucle }?.id ?? "") }
@@ -63,4 +69,47 @@ struct IndicePaquete: Codable, Equatable {
         l += orden.compactMap { c in c.huesos.map { Archivo(nombre: $0, bytes: c.huesosBytes ?? 0) } }
         return l
     }
+}
+
+// (30/12/2026) El índice se lee a mano solo por «isla»: lo demás, igual que antes; «isla», sin fallar nunca. Si no es un
+// objeto, no hay figuritas; de cada postura se quedan los nombres que sean texto (lo demás se salta) y las posturas
+// vacías se quitan. (En una extensión, para que siga habiendo el inicializador de siempre.)
+extension IndicePaquete {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decode(Int.self, forKey: .version)
+        fps = try c.decode(Int.self, forKey: .fps)
+        cuerpo = try c.decode(Bool.self, forKey: .cuerpo)
+        quieta = try c.decodeIfPresent(String.self, forKey: .quieta)
+        caras = try c.decode([String].self, forKey: .caras)
+        clips = try c.decode([Clip].self, forKey: .clips)
+        bytes = try c.decodeIfPresent(Int.self, forKey: .bytes)
+        clave = try c.decodeIfPresent(String.self, forKey: .clave)
+        figura = try c.decodeIfPresent(Figura.self, forKey: .figura)
+        let crudo = (try? c.decodeIfPresent([String: NombresTolerantes].self, forKey: .isla)) ?? nil
+        let limpio = (crudo ?? [:]).mapValues { $0.nombres }.filter { !$0.value.isEmpty }
+        isla = limpio.isEmpty ? nil : limpio
+    }
+}
+
+/// Una lista de nombres que no falla: lo que no sea texto se salta; si no es una lista, queda vacía.
+private struct NombresTolerantes: Decodable {
+    let nombres: [String]
+
+    init(from decoder: Decoder) throws {
+        var l: [String] = []
+        if var a = try? decoder.unkeyedContainer() {
+            while !a.isAtEnd {
+                if let s = try? a.decode(String.self) {
+                    l.append(s)
+                } else if (try? a.decode(Descarte.self)) == nil {
+                    break
+                }
+            }
+        }
+        nombres = l
+    }
+
+    /// (Lo que no es texto: se lee y se tira, para pasar al siguiente.)
+    private struct Descarte: Decodable { init(from decoder: Decoder) throws {} }
 }

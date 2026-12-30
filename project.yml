@@ -11,7 +11,7 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: 0.8.7
+    MARKETING_VERSION: 0.8.8
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
     CODE_SIGNING_ALLOWED: "NO"
@@ -56,6 +56,26 @@ targets:
     # (La extensión de la isla va dentro, en PlugIns/.)
     dependencies:
       - target: LilacTelefonoIsla
+    # (30/12/2026) Su esquema, con la prueba de interfaz que saca las capturas de la isla desplegada y de la pantalla
+    # bloqueada en el simulador (solo la usa GitHub Actions; el .ipa sale igual que antes, con -target).
+    scheme:
+      testTargets:
+        - LilacRelojPruebasUI
+  # (30/12/2026) La prueba de interfaz (PruebasUI/): mantiene pulsada la isla y bloquea el iPhone del simulador, que no
+  # tiene dedo, para las capturas de la Live Activity de verdad. No va en el .ipa.
+  LilacRelojPruebasUI:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: PruebasUI
+    dependencies:
+      - target: LilacReloj
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lilac.reloj.pruebasui
+        GENERATE_INFOPLIST_FILE: "YES"
+        TEST_TARGET_NAME: LilacReloj
+        TARGETED_DEVICE_FAMILY: "1"
   # La extensión de widgets del iPhone: mi Live Activity (isla dinámica, pantalla bloqueada y StandBy), lo que le manda
   # la app; y (29/12/2026) mis widgets de la pantalla de inicio y de la bloqueada (lo que leen lo deja la app en el grupo
   # de apps, con la cara del avatar) y, en iOS 18, el botón «Lilac» del centro de control. Los botones (App Intents) los

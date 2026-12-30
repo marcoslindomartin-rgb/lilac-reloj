@@ -29,6 +29,23 @@ struct AtributosLilac: ActivityAttributes {
         /// (29/12/2026, Marcos: «en la isla sigue apareciendo una esfera morada».) La cara en miniatura, dentro del propio
         /// estado (un JPEG de ~1,5 KB; el estado admite 4 KB): así llega a la isla aunque la firma no dé grupo de apps.
         var caraMini: Data? = nil
+
+        // (30/12/2026, Marcos: «que en la Dynamic Island te muevas o la uses de forma más animada; ahora solo sales pero
+        // no haces más».) iOS no deja animar una Live Activity por su cuenta, pero sí anima cada cambio: mientras la app
+        // está viva, la pone al día cada ~1,5 s con la figurita siguiente y, al andar, un poco más allá. Todo opcional,
+        // para que una actividad de la versión anterior se siga leyendo.
+        /// La figurita de ahora (JPEG de 64×64 sobre negro, 1,8 KB como mucho). Si está, no va caraMini (por los 4 KB).
+        var sprite: Data? = nil
+        /// Por dónde voy en la franja de la isla: de 0 (a la izquierda) a 1 (a la derecha).
+        var x: Double? = nil
+        /// Hacia dónde miro: 1, como está dibujada (a la derecha); −1, volteada (a la izquierda).
+        var mira: Int? = nil
+        /// Lo que digo ahora (mis subtítulos), unos 100 caracteres como mucho.
+        var dice: String? = nil
+        /// Qué postura es la figurita (reposo, anda, habla, piensa, celebra, duda, duerme).
+        var postura: String? = nil
+        /// El hilo (la sesión) del chat en el que trabajo, para el botón «Abrir hilo».
+        var hilo: String? = nil
     }
 
     struct PreguntaIsla: Codable, Hashable {
@@ -80,5 +97,32 @@ extension AtributosLilac.ContentState {
         let m = minutos ?? 0
         let d = m <= 0 ? "" : m >= 60 ? " · \(m / 60) h \(m % 60) min" : " · \(m) min"
         return t == 0 ? "Hoy aún ninguna tarea terminada" + d : "Hoy: \(t) \(t == 1 ? "tarea" : "tareas")" + d
+    }
+
+    // (30/12/2026) Lo de la isla animada.
+
+    /// Por dónde voy en la franja, entre 0 y 1 (en el centro si no se sabe).
+    var posX: Double { min(1, max(0, x ?? 0.5)) }
+
+    /// ¿Miro a la izquierda (la figurita, volteada)?
+    var volteada: Bool { (mira ?? 1) < 0 }
+
+    /// En la isla compacta, ¿voy por la derecha? Al andar cruzo por detrás de la cámara: de 0 a 0,6, a la izquierda;
+    /// de 0,6 a 1, a la derecha. (Sin figurita, siempre a la izquierda, como antes.)
+    var porLaDerecha: Bool { sprite != nil && posX > 0.6 }
+
+    /// Dónde voy dentro de mi lado de la isla compacta (de 0 a 1).
+    var posLado: Double { porLaDerecha ? (posX - 0.6) / 0.4 : min(1, posX / 0.6) }
+
+    /// El hilo que abre «Abrir hilo»: el de mi pregunta o, si no hay, el del chat en el que trabajo.
+    var hiloParaAbrir: String? { pregunta?.sid ?? hilo }
+
+    /// El minuto de trabajo en curso (desde «desde», de minuto en minuto): lo que va llenando el indicador de trabajo
+    /// él solo (ProgressView(timerInterval:)), aunque la app no lo ponga al día.
+    var minutoDeTrabajo: ClosedRange<Date> {
+        let ahora = Date()
+        let t = max(0, ahora.timeIntervalSince(desde))
+        let inicio = desde.addingTimeInterval(floor(t / 60) * 60)
+        return inicio...inicio.addingTimeInterval(60)
     }
 }

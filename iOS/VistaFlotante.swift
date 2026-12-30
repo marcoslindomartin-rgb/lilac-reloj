@@ -223,12 +223,12 @@ struct VistaPreviaIsla: View {
                     // La isla compacta (con el hueco de la cámara en medio, por donde cruzo al andar).
                     HStack(spacing: 0) {
                         IslaCompactaIzquierda(estado: estado)
-                            .frame(minWidth: 36, alignment: .leading)
+                            .frame(minWidth: 42, alignment: .leading)
                         Spacer(minLength: 0)
                         Capsule().fill(Color(white: 0.1)).frame(width: 90, height: 26)
                         Spacer(minLength: 0)
                         IslaCompactaDerecha(estado: estado)
-                            .frame(minWidth: 36, alignment: .trailing)
+                            .frame(minWidth: 42, alignment: .trailing)
                     }
                     .padding(.horizontal, 10)
                     .frame(width: 250, height: 37)

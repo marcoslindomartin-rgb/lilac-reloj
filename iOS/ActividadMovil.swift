@@ -61,6 +61,9 @@ final class ActividadMovil: ObservableObject {
     /// Cada cuánto, ahora, una figurita nueva; y cuántas veces seguidas ha ido bien.
     private var ritmo = ActividadMovil.ritmoBase
     private var seguidas = 0
+    /// Lo último que le mandé a iOS y cuántas veces seguidas no se ha quedado con ello.
+    private var enviado: AtributosLilac.ContentState?
+    private var perdidos = 0
     private var postura = ""
     private var cuadro = 0
     private var x = 0.5
@@ -125,20 +128,25 @@ final class ActividadMovil: ObservableObject {
             if UIApplication.shared.applicationState == .active { return }
             if hace < ritmo * 0.9 { return }
         }
+        // (Si iOS no se quedó con el cambio anterior (lo miro ahora, un latido después, que no es al instante) dos veces
+        // seguidas, o si tarda en coger este, voy más despacio; tras 20 seguidas bien, vuelvo poco a poco.)
+        let anteriorPerdido = enviado.map { a.content.state != $0 } ?? false
         ultimo = s
         cuandoUltimo = ahora
+        enviado = s
         await a.update(ActivityContent(state: s, staleDate: ahora.addingTimeInterval(120)))
         let tarda = Date().timeIntervalSince(ahora)
-        // (Si iOS tarda en cogerlo o no se lo queda, voy más despacio; tras 20 seguidas bien, vuelvo poco a poco.)
-        if a.content.state != s {
-            frenar("no se ha quedado con el cambio")
+        perdidos = anteriorPerdido ? perdidos + 1 : 0
+        if perdidos >= 2 {
+            perdidos = 0
+            frenar("no se queda con los cambios")
         } else if tarda > 1 {
             frenar(String(format: "tarda %.1f s", tarda))
-        } else {
+        } else if !anteriorPerdido {
             seguidas += 1
             if seguidas >= 20, ritmo > ActividadMovil.ritmoBase {
                 seguidas = 0
-                ritmo = max(ActividadMovil.ritmoBase, ritmo * 0.8)
+                ritmo = max(ActividadMovil.ritmoBase, ritmo / 1.5)
             }
         }
     }
@@ -151,7 +159,7 @@ final class ActividadMovil: ObservableObject {
     private func frenar(_ por: String) {
         seguidas = 0
         let antes = ritmo
-        ritmo = min(ActividadMovil.ritmoMaximo, ritmo * 2)
+        ritmo = min(ActividadMovil.ritmoMaximo, ritmo * 1.5)
         if ritmo != antes { NSLog("LilacFlotante: la isla va más despacio (%@): una figurita cada %.1f s", por, ritmo) }
     }
 
@@ -160,6 +168,8 @@ final class ActividadMovil: ObservableObject {
             let a = try Activity.request(attributes: AtributosLilac(nombre: "Lilac"), content: ActivityContent(state: s, staleDate: Date().addingTimeInterval(120)), pushType: nil)
             actividad = a
             ultimo = s
+            enviado = s
+            perdidos = 0
             cuandoUltimo = Date()
             viva = true
             aviso = ""
@@ -178,6 +188,8 @@ final class ActividadMovil: ObservableObject {
         if actividad != nil { NSLog("LilacFlotante: Live Activity acabada") }
         actividad = nil
         ultimo = nil
+        enviado = nil
+        perdidos = 0
         viva = false
     }
 
@@ -413,6 +425,7 @@ final class ActividadMovil: ObservableObject {
         s.aviso = avisoIsla.flatMap { Date() < $0.hasta ? $0.texto : nil }
         ActividadMovil.caber(&s)
         ultimo = s
+        enviado = s
         cuandoUltimo = Date()
         ocupadaCuando = Date()
         await a.update(ActivityContent(state: s, staleDate: Date().addingTimeInterval(120)))

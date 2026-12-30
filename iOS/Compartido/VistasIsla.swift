@@ -87,10 +87,15 @@ struct FiguraIsla: View {
     let estado: AtributosLilac.ContentState
     var lado: CGFloat
     var aviso = false
+    /// (Fuera de la isla, que es negra: un fondo negro redondeado, para que no se vea el cuadrado negro de la figurita.)
+    var fondo = false
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
             if let d = estado.sprite, let img = UIImage(data: d) {
+                if fondo {
+                    RoundedRectangle(cornerRadius: lado * 0.24).fill(Color.black)
+                }
                 Image(uiImage: img)
                     .resizable()
                     .interpolation(.medium)
@@ -111,14 +116,14 @@ struct FiguraIsla: View {
     }
 }
 
-/// El suelo por el que ando: mientras trabajo, el indicador de trabajo (se llena él solo cada minuto desde que empecé,
-/// sin que la app tenga que ponerlo al día); en reposo, una raya tenue.
+/// El suelo por el que ando: mientras trabajo, el indicador de trabajo (se llena él solo cada dos minutos desde que
+/// empecé, sin que la app tenga que ponerlo al día); en reposo, una raya tenue.
 struct SueloIsla: View {
     let estado: AtributosLilac.ContentState
 
     var body: some View {
         if estado.activa {
-            ProgressView(timerInterval: estado.minutoDeTrabajo, countsDown: false) {
+            ProgressView(timerInterval: estado.tramoDeTrabajo, countsDown: false) {
                 EmptyView()
             } currentValueLabel: {
                 EmptyView()
@@ -138,6 +143,9 @@ struct SueloIsla: View {
 struct FranjaIsla: View {
     let estado: AtributosLilac.ContentState
     var alto: CGFloat = 36
+    /// (En la pantalla bloqueada, que no es negra: la franja, en un escenario negro redondeado, para que no se vea el
+    /// cuadrado negro de la figurita.)
+    var escenario = false
 
     var body: some View {
         GeometryReader { g in
@@ -151,6 +159,9 @@ struct FranjaIsla: View {
         }
         .frame(height: alto + 4)
         .animation(AnimacionIsla.paso, value: estado.posX)
+        .padding(.horizontal, escenario ? 10 : 0)
+        .padding(.vertical, escenario ? 4 : 0)
+        .background(escenario ? Color.black : Color.clear, in: RoundedRectangle(cornerRadius: 12))
     }
 }
 
@@ -387,7 +398,7 @@ struct VistaBloqueoLilac: View {
                 } else if conFranja {
                     SimboloModoIsla(estado: estado, lado: 34)
                 } else {
-                    FiguraIsla(estado: estado, lado: 42, aviso: estado.pregunta != nil)
+                    FiguraIsla(estado: estado, lado: 42, aviso: estado.pregunta != nil, fondo: true)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
@@ -406,7 +417,7 @@ struct VistaBloqueoLilac: View {
                 BotonAbrirHilo(estado: estado)
             }
             if conFranja {
-                FranjaIsla(estado: estado, alto: estado.dice == nil ? 40 : 34)
+                FranjaIsla(estado: estado, alto: estado.dice == nil ? 36 : 30, escenario: true)
             } else if estado.sprite == nil, estado.activa, estado.pregunta == nil {
                 SueloIsla(estado: estado)
             }
@@ -493,9 +504,9 @@ struct FiguraCompacta: View {
     var derecha = false
 
     var body: some View {
-        FiguraIsla(estado: estado, lado: 24)
+        FiguraIsla(estado: estado, lado: 30)
             .offset(x: 12 * CGFloat(estado.posLado))
-            .frame(width: 36, height: 24, alignment: .leading)
+            .frame(width: 42, height: 30, alignment: .leading)
             .animation(AnimacionIsla.paso, value: estado.posX)
             .transition(.move(edge: derecha ? Edge.leading : Edge.trailing).combined(with: .opacity))
     }

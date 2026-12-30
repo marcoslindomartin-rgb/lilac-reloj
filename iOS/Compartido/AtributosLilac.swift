@@ -117,12 +117,13 @@ extension AtributosLilac.ContentState {
     /// El hilo que abre «Abrir hilo»: el de mi pregunta o, si no hay, el del chat en el que trabajo.
     var hiloParaAbrir: String? { pregunta?.sid ?? hilo }
 
-    /// El minuto de trabajo en curso (desde «desde», de minuto en minuto): lo que va llenando el indicador de trabajo
-    /// él solo (ProgressView(timerInterval:)), aunque la app no lo ponga al día.
-    var minutoDeTrabajo: ClosedRange<Date> {
+    /// El tramo de trabajo en curso (desde «desde», de dos en dos minutos): lo que va llenando el indicador de trabajo
+    /// él solo (ProgressView(timerInterval:)), aunque la app no lo ponga al día. (Dos minutos: lo que tarda la isla en
+    /// decir «Sin noticias del PC» si la app deja de ponerla al día; así no se queda llena mucho rato.)
+    var tramoDeTrabajo: ClosedRange<Date> {
         let ahora = Date()
         let t = max(0, ahora.timeIntervalSince(desde))
-        let inicio = desde.addingTimeInterval(floor(t / 60) * 60)
-        return inicio...inicio.addingTimeInterval(60)
+        let inicio = desde.addingTimeInterval(floor(t / 120) * 120)
+        return inicio...inicio.addingTimeInterval(120)
     }
 }

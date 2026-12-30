@@ -315,23 +315,13 @@ jobs:
           sleep 2; xcrun simctl terminate "$U" com.apple.Preferences || true
           sleep 3; foto 6-grabado-inicio
           sleep 2; foto 6-grabado-inicio-b
-          # 7. (29/12/2026) lilacreloj://flotante, lo que hace el botón «Lilac» del centro de control: con la app cerrada,
-          #    se abre y la ventana flotante sale sola (sin pruebaFlotante); luego, fuera de la app, sigue.
+          # 9. (30/12/2026) (Antes de 7 y 8: sus enlaces dejan en pantalla el aviso del sistema «Open in "Lilac"?», que
+          #    tapa las capturas.) La isla animada: la vista previa con lo que la app prepara en cada latido (la figurita
+          #    de ahora, por dónde voy, mis subtítulos; debajo, lo que pesa el estado y mis figuritas por postura), con el
+          #    «PC» en varios estados (herramientas/estado-demo.py). Trabajando: ando de un lado a otro y, a los 12 s, pienso.
           xcrun simctl terminate "$U" "$ID" || true
           xcrun simctl spawn "$U" defaults delete "$ID" pruebaFlotante || true
           xcrun simctl spawn "$U" defaults delete "$ID" flotanteGrabado || true
-          xcrun simctl openurl "$U" "lilacreloj://flotante" || true
-          sleep 10; foto 7-enlace-flotante
-          xcrun simctl launch "$U" com.apple.Preferences || true
-          sleep 3; foto 7-enlace-flotante-fuera
-          xcrun simctl terminate "$U" com.apple.Preferences || true
-          # 8. lilacreloj://hilo/prueba-1, lo que hacen mis widgets si hay pregunta: ese hilo, abierto.
-          xcrun simctl openurl "$U" "lilacreloj://hilo/prueba-1" || true
-          sleep 6; foto 8-enlace-hilo
-          # 9. (30/12/2026) La isla animada: la vista previa con lo que la app prepara en cada latido (la figurita de ahora,
-          #    por dónde voy, mis subtítulos; debajo, lo que pesa el estado y mis figuritas por postura), con el «PC» en
-          #    varios estados (herramientas/estado-demo.py). Trabajando: ando de un lado a otro y, a los 12 s, pienso.
-          xcrun simctl terminate "$U" "$ID" || true
           python3 herramientas/estado-demo.py servidor tool
           xcrun simctl spawn "$U" defaults write "$ID" pruebaVistas -bool true
           xcrun simctl launch "$U" "$ID"
@@ -359,6 +349,19 @@ jobs:
           sleep 5; foto 9f-isla-pregunta-habla
           xcrun simctl terminate "$U" "$ID" || true
           xcrun simctl spawn "$U" defaults delete "$ID" pruebaVistas || true
+          # 7. (29/12/2026) lilacreloj://flotante, lo que hace el botón «Lilac» del centro de control: con la app cerrada,
+          #    se abre y la ventana flotante sale sola (sin pruebaFlotante); luego, fuera de la app, sigue.
+          xcrun simctl terminate "$U" "$ID" || true
+          xcrun simctl spawn "$U" defaults delete "$ID" pruebaFlotante || true
+          xcrun simctl spawn "$U" defaults delete "$ID" flotanteGrabado || true
+          xcrun simctl openurl "$U" "lilacreloj://flotante" || true
+          sleep 10; foto 7-enlace-flotante
+          xcrun simctl launch "$U" com.apple.Preferences || true
+          sleep 3; foto 7-enlace-flotante-fuera
+          xcrun simctl terminate "$U" com.apple.Preferences || true
+          # 8. lilacreloj://hilo/prueba-1, lo que hacen mis widgets si hay pregunta: ese hilo, abierto.
+          xcrun simctl openurl "$U" "lilacreloj://hilo/prueba-1" || true
+          sleep 6; foto 8-enlace-hilo
           xcrun simctl spawn "$U" log show --last 12m --style compact --predicate 'process == "LilacReloj" OR process == "LilacTelefonoIsla"' > capturas-iphone/registro.txt 2>&1 || true
           grep -E "LilacFlotante" capturas-iphone/registro.txt | tail -90 || true
           cp servidor.log capturas-iphone/ || true
